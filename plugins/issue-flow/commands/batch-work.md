@@ -22,7 +22,7 @@ Keep machine-level tokens verbatim (do not translate them): JSON field values (`
 
 `$ARGUMENTS` carries the issue list plus optional flags. Separate them first:
 
-- **flags** — tokens starting with `-`. Recognized: `-no-merge`, `-bypass`, `-ask`, `-chain`, `-independent` (see Modes). `-bypass-low` is a deprecated alias for the default — accept it silently. An unknown `-token` → stop and ask.
+- **flags** — tokens starting with `-`. Recognized: `-no-merge`, `-bypass`, `-ask`, `-chain`, `-independent` (see Modes). `-bypass-low` is a deprecated alias for the default — accept it silently. An unknown `-token` → stop and ask. Contradictory flags → stop and ask before doing anything: `-no-merge` implies `-bypass`, so `-no-merge` with `-ask` cannot both hold, and neither can `-bypass` with `-ask`, or `-chain` with `-independent`. Name the conflict and ask which one the user meant.
 - **issue list** — the remaining tokens. Split by `,`, strip whitespace, validate every token is a positive integer. On parse failure (empty list, non-numeric token) — stop and ask the user (in Russian).
 - **epics expand in place.** An issue carrying `EPIC_LABEL` (default `type:epic`; a feature created by `/issue-flow:spec-to-issues`) is not worked itself. Replace it with its **open** sub-issues (`mcp__github__issue_read(method=get_sub_issues, …)`), in their listed order, which is the creation order: priority first, dependencies before their dependents. Drop duplicates if a sub-issue was also listed explicitly. Their `Blocked by #N` lines become `refs` in preflight, so the dependence graph treats them as related, and a blocked story waits for its blocker's real merge.
 
@@ -79,7 +79,7 @@ You are running a read-only pre-flight for issue #N in the current repo. Do NOT 
    mcp__github__issue_read(method=get, owner=<OWNER>, repo=<REPO>, issue_number=N)
    mcp__github__issue_read(method=get_comments, owner=<OWNER>, repo=<REPO>, issue_number=N)
 3. Skim the repo just enough to name the likely affected files (Glob/Grep/Read are fine, no edits).
-4. Produce the same 3–6 line plan that step 1 of the `/issue-flow:work-on-issue` command describes: task, AC, approach, affected files. **Write the `plan` text in Russian** (it is shown to the user). From labels infer branch type (`feat` for `type:feature`, `fix` for `type:bug`).
+4. Produce the same 3–6 line plan that step 1 of the `/issue-flow:work-on-issue` command describes: task, AC, approach, affected files. **Write the `plan` text in Russian** (it is shown to the user). From labels infer branch type: `fix` when the issue carries `type:bug`, otherwise `feat` (also when it has no type label).
 5. Return exactly one JSON object as your final message, nothing else:
 
    {"status":"plan","issue":N,"branch_type":"feat|fix",
@@ -120,6 +120,7 @@ Branch type: <branch_type from Step A>
    <BLOCKED BEHAVIOR — substitute one:>
    • related_ahead = true  → return a structured `escalation` to the parent immediately (a later task in this batch depends on your merged code, so it cannot start without a decision here).
    • related_ahead = false → PARK the task: make sure the work so far is not lost and is reviewable, then return `parked`. Concretely: commit what you have, `git push` the branch, and ensure a PR exists (open a DRAFT PR if you had not reached step 5 yet) whose body starts with `Closes #N` and states in one line why it is parked. Do NOT merge it and do NOT arm auto-merge. Add the label `needs-decision` to the PR (APPLY.md Phase 6.1 creates it in every repo that runs the flow). If adding it fails, say so in `details` and still return `parked`.
+     **Nothing to park yet.** GitHub cannot open a PR, even a draft, from a branch with no commits ahead of DEV_BRANCH. That is common when the block comes early (step 1, or an `unclear` spec at step 3.0a/3.0b before any commit). Check with `git log --oneline origin/<DEV_BRANCH>..HEAD` (or there is no branch yet). If it prints nothing: do not push and do not open a PR. Post the blocking question on the issue instead (`mcp__github__add_issue_comment`, one short comment: what blocks the work and the either/or question), so the decision has a durable home. Then return `parked` with `"pr_url": null` and `"branch": null`, and say in `details` that no PR exists because no commit was made yet.
    <MERGE BEHAVIOR — substitute one:>
    • related_ahead = true  → drive to the very end: wait for green CI, merge to DEV_BRANCH, auto-report, deploy-verify, per /work-on-issue steps 6–8.5. The next task branches from your merge, so it must actually be on DEV_BRANCH before you return. This overrides step 6a's hand-off: do **not** end the turn after its ~10-minute window. Keep waiting in the foreground for up to ~45 minutes in total: repeat `gh pr checks <PR> --watch --interval 30` (Bash `timeout` 600000 per call; foreground `sleep` is blocked, and a background wait dies with the container), reading the PR with `get_status` after each call (arming auto-merge first is fine when AUTO_MERGE is true; with AUTO_MERGE false, merge via step 6b as soon as the checks pass). If the PR has still not merged after that, return `escalation` with `step: "6"`, `reason: "CI pending, PR not merged"` and the PR URL plus the pending checks in `details`. Never return `armed` in this mode.
    • related_ahead = false, AUTO_MERGE true  → follow /work-on-issue step 6a: arm auto-merge (`gh pr merge --auto --squash <PR>` — flags first, PR number last, as step 6a requires), including its required-status-checks safety read. Then do NOT poll and do NOT wait: return `armed` right away. Skip steps 7–8.5 — the parent handles the post-merge sweep, and the report is produced later by a resumed `/work-on-issue N`. The issue does **not** close on its own: the PR targets `DEV_BRANCH`, so GitHub ignores `Closes #N`. The parent closes it in the Step E sweep once the PR has merged.
@@ -129,7 +130,7 @@ Branch type: <branch_type from Step A>
    {"status":"done","issue":N,"pr_url":"<url>","report_url":"<url>","ac":"closed | partial: <details>","review":"skill | self-review (config) | self-review: <reason the skill failed>","test_changes":"<step-3.6 cards verbatim, or 'нет изменений существующих тестов'>"}
    {"status":"armed","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>"}
    {"status":"done_no_merge","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>"}
-   {"status":"parked","issue":N,"pr_url":"<url>","branch":"<branch-name>","step":"<step-id, e.g. 3.6>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
+   {"status":"parked","issue":N,"pr_url":"<url> | null","branch":"<branch-name> | null","step":"<step-id, e.g. 3.6>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
    {"status":"escalation","issue":N,"branch":"<branch-name>","step":"<step-id>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
    {"status":"failed","issue":N,"reason":"<short>","details":"<short>"}
 
@@ -164,7 +165,7 @@ For `done`, `armed` and `done_no_merge`: when `review` is `self-review: <reason>
 - **`status=armed`** from an issue with `related_ahead = true` → the sub-agent broke its MERGE BEHAVIOR, and the next related task would start from a DEV_BRANCH without this code. Do not continue. Treat it as an `escalation` (below) with `step: "6"` and `reason: "PR armed, not merged yet"`.
 - **`status=armed`** → remember `<pr_url>` for the Step E sweep; provisional log line `#N — <pr_url> — auto-merge включён`. Continue immediately, without waiting.
 - **`status=done_no_merge`** → batch log, section *Ждёт решения*: header `#N — <pr_url> — НЕ смёржен, ждёт ревью — AC <ac>`, with the `test_changes` cards indented underneath. Continue.
-- **`status=parked`** → batch log, section *Ждёт решения* (or its *Безопасность* subsection when `security` is true): header `#N — <pr_url> — припаркован на шаге <step>: <reason>`, with `details` relayed **verbatim** underneath. Print one Russian line to the user now so the parking is visible as it happens, then **continue to the next issue without waiting**.
+- **`status=parked`** → batch log, section *Ждёт решения* (or its *Безопасность* subsection when `security` is true): header `#N — <pr_url> — припаркован на шаге <step>: <reason>` (with `pr_url` null: `#N — без PR, коммитов ещё не было — припаркован на шаге <step>: <reason>`), with `details` relayed **verbatim** underneath. Print one Russian line to the user now so the parking is visible as it happens, then **continue to the next issue without waiting**.
 - **`status=escalation`** → relay `details` to the user verbatim, plus one Russian preface line: `Issue #N остановлен на шаге <step> в ветке <branch>: <reason>. От него зависят следующие задачи в списке, поэтому жду твоё решение.` Wait for the user's reply.
   After the user replies, spawn a **fresh** sub-agent (`subagent_type=claude`, `model=opus`) with a continuation prompt:
 
@@ -177,6 +178,12 @@ For `done`, `armed` and `done_no_merge`: when `review` is `self-review: <reason>
 
   User's decision:
   <user reply, verbatim>
+
+  <only when the escalation had security: true:>
+  This stop was a security-review finding. Apply the user's decision literally:
+  - findings the user explicitly ACCEPTS as they are → before anything else, post the security acknowledgment on the PR exactly as /work-on-issue step 5.6 ("Accepted findings") defines it: `<!-- issue-flow:security-ack <head-sha> -->`, listing only those findings (same file + risk as the security review reported them), with the user's decision quoted verbatim. The acknowledgment is the only thing that lets the re-run security review pass them;
+  - findings the user wants FIXED → fix them, then the security review re-runs as usual;
+  - anything the user's decision does not clearly cover is NOT accepted. Never post an acknowledgment the decision above does not state, and never widen it to findings it does not name.
 
   Resume from step <step> applying the user's decision. Follow the same rules as a fresh `/issue-flow:work-on-issue` run — including its step-2 resume detection — with the same "do not ask, escalate or park via JSON" override and the same MERGE BEHAVIOR block as before. Return the same JSON shapes on completion or further escalation.
   ```
@@ -199,7 +206,11 @@ mcp__github__pull_request_read(method=get_status, owner=<OWNER>, repo=<REPO>, pu
 
 Classify each into the final log:
 
-- **merged** → close the issue if it is still open (`mcp__github__issue_write(method=update, …, state=closed, state_reason=completed)`, like `/work-on-issue` step 7a; this moves its card to Done). Then section *Смержено*, with the note `отчёт не опубликован — запусти /issue-flow:work-on-issue <N>` (the work sub-agent skipped step 8; a resumed run posts the report).
+- **merged** → close the issue if it is still open (`mcp__github__issue_write(method=update, …, state=closed, state_reason=completed)`, like `/work-on-issue` step 7a; this moves its card to Done). Then run the `/work-on-issue` **step 8.2** epic check for it: if the issue's parent carries `EPIC_LABEL`, is still open, and all its sub-issues are now closed, post the step-8.2 "Feature delivered" comment and close the epic. Without this, an epic whose last story merged through an armed PR would never close. Best-effort. Then section *Смержено*, with the note `отчёт не опубликован — запусти /issue-flow:work-on-issue <N>` (the work sub-agent skipped step 8; a resumed run posts the report), plus `эпик #<E> закрыт` when it applied.
+- **open, `mergeable_state: dirty`** (a merge conflict with DEV_BRANCH) → auto-merge will never fire. Disarm it (`gh pr merge --disable-auto <PR>`), then section *Ждёт решения*: `#N — <pr_url> — конфликт с <DEV_BRANCH>, нужен твой выбор; auto-merge снят`.
+- **open, all checks green, not merged** → it will not merge itself. Look at `mergeable_state`:
+  - `behind` (branch protection requires up-to-date branches, and other PRs of this batch landed first) → update it once with `mcp__github__update_pull_request_branch(owner=<OWNER>, repo=<REPO>, pullNumber=<PR>)`. CI re-runs and auto-merge stays armed. Section *Ждёт CI*: `#N — <pr_url> — ветка отставала, обновил; смержится сам после нового CI`.
+  - anything else (`blocked`, `unknown`, …) → section *Ждёт решения*: `#N — <pr_url> — CI зелёный, но не смёржен (<mergeable_state>): проверь защиту ветки`.
 - **open, CI still pending** → section *Ждёт CI*: `#N — <pr_url> — смержится сам, когда CI позеленеет`.
 - **open, a check failed** → section *Ждёт решения*: `#N — <pr_url> — CI красный, auto-merge не сработает: <failed check>`.
 

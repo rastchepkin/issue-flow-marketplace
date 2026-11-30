@@ -20,14 +20,16 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 // The test files that count. Keep in sync with the TESTS array of /work-on-issue step 3.6, and adapt both
-// to this project's test layout. Keep the :(glob) prefix: without it git's **/ needs a leading directory.
+// to this project's test layout. Keep the :(top,glob) prefix: without glob, git's **/ needs a leading
+// directory; top anchors the pattern at the repository root whatever the working directory.
 const TESTS = [
-  ':(glob)**/test_*.py',
-  ':(glob)**/*_test.go',
-  ':(glob)**/*.test.*',
-  ':(glob)**/tests/**',
-  ':(glob)**/__tests__/**',
-  ':(glob)**/conftest.py',
+  ':(top,glob)**/test_*.py',
+  ':(top,glob)**/*_test.go',
+  ':(top,glob)**/*.test.*',
+  ':(top,glob)**/*.spec.*',
+  ':(top,glob)**/tests/**',
+  ':(top,glob)**/__tests__/**',
+  ':(top,glob)**/conftest.py',
 ];
 
 const args = process.argv.slice(2);
@@ -74,7 +76,7 @@ const acs = uniq(defs.filter(([l]) => !/\((manual|no-bdd):/.test(l)).map(([, id]
 const tagRe = new RegExp(`#${n}/(${ID})(?![0-9])`, 'g');
 const tagged = uniq(gitGrep('spec: .*', TESTS).flatMap((l) => [...l.matchAll(tagRe)].map((m) => m[1])));
 const scenarios = bddDir
-  ? uniq(gitGrep(`@spec-${n}-(AC|RISK|EDGE|INV)-[0-9]+`,[`:(glob)${bddDir.replace(/\/+$/, '')}/features/**/*.feature`]).map((l) => l.replace(`@spec-${n}-`, '')))
+  ? uniq(gitGrep(`@spec-${n}-(AC|RISK|EDGE|INV)-[0-9]+`,[`:(top,glob)${bddDir.replace(/\/+$/, '')}/features/**/*.feature`]).map((l) => l.replace(`@spec-${n}-`, '')))
   : [];
 const covered = new Set([...tagged, ...scenarios]);
 

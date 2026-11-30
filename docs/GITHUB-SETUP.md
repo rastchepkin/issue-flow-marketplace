@@ -116,13 +116,36 @@ gh api -X PATCH repos/<OWNER>/<REPO> -F allow_auto_merge=true
 ```bash
 gh api -X PUT repos/<OWNER>/<REPO>/branches/develop/protection --input - <<'JSON'
 {
-  "required_status_checks": { "strict": true, "contexts": ["CI"] },
+  "required_status_checks": { "strict": false, "contexts": ["CI"] },
   "enforce_admins": false,
   "required_pull_request_reviews": null,
   "restrictions": null
 }
 JSON
 ```
+
+For `main`, run the same command with `branches/main/protection`, also with `"strict": false`.
+
+> **Why `"strict": false` on both branches.** `strict` ("require branches to be up to date before
+> merging") blocks a PR whose branch is missing a commit of its base.
+>
+> - On **`main`** it must stay `false`. Each release lands on `main` as a merge commit, and that commit
+>   never flows back into `develop`. So from the second release on, every `develop → main` release PR
+>   is "behind" `main`, and `strict: true` would block it forever. `/push-to-prod` never updates the
+>   release branch to work around it: that would push `main` into `develop` outside a feature PR and
+>   move the head away from the commit the regression tested. If it finds the release blocked as out
+>   of date, it stops and points here.
+> - On **`develop`**, `false` is the recommended default. With `strict: true`, every PR merged into
+>   `develop` makes all other open PRs "behind", so in a `/batch-work` run each armed PR would wait
+>   for a branch update and a second CI run. The flow copes with it (`/work-on-issue` step 6 and the
+>   `/batch-work` Step E sweep update a behind branch with `mcp__github__update_pull_request_branch`),
+>   so turn it on if you want every merge tested against the latest `develop`. The cost is slower
+>   batches.
+>
+> With `strict: false`, a PR's CI ran against the `develop` it branched from, not the one it lands
+> on, so two PRs that pass alone can break together. The release PR's CI (and the full BDD regression
+> in `/push-to-prod`) runs on the combined `develop` before anything reaches `main`, which is where
+> such a break is caught.
 
 > ⚠️ **5b is a safety property, not a nicety.** `gh pr merge --auto` defers the merge *only* because a
 > required check is pending. On a branch with **no** required checks, the same command merges

@@ -181,20 +181,22 @@ Feature PRs only ran their own areas, locally. Before `DEV_BRANCH` reaches produ
 
 **Target** (`BDD_RELEASE_TARGET`):
 
-- `dev` (default): the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`, which is literally what will be promoted. First make sure it runs `origin/<DEV_BRANCH>`'s head. If `DEPLOY_VERIFY` is configured, dispatch the `DEPLOY_VERIFY_SKILL` sub-agent (as in step 5.5, with arguments `<git rev-parse origin/<DEV_BRANCH>> dev` and no `issues=`: only the SHA matters here). If it reports a different SHA, stop: the dev deploy is behind, and testing it would test the wrong code. Without `DEPLOY_VERIFY`, say in one line that the deployed SHA could not be checked, and continue.
-- `local`: a clean worktree of `origin/<DEV_BRANCH>`, created from the repository root with `git worktree add .issue-flow/worktrees/release-check origin/<DEV_BRANCH>`, with the app started by the config's `webServer`. The worktree stays inside the project, in a gitignored directory (APPLY.md Phase 5), so `cd` into it and working there need no extra permission. A fresh worktree has no `node_modules` (it is gitignored), so install dependencies first: `npm ci` in the worktree's `<BDD_DIR>` and in its app directory (or the project's equivalent). Without them `<BDD_GEN_CMD>` fails, no report is written, and the run reads as red for the wrong reason.
+- `dev` (default): the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`, which is literally what will be promoted. First make sure it runs `origin/<DEV_BRANCH>`'s head. If `DEPLOY_VERIFY` is configured, dispatch the `DEPLOY_VERIFY_SKILL` sub-agent (as in step 5.5, with arguments `<git rev-parse origin/<DEV_BRANCH>> dev` and no `issues=`: only the SHA matters here). Continue **only** on the verdict `deployed`. Every other verdict (`sha-mismatch`, `sha-unknown`, `health-unreachable`, `build-failed`, `no-deploy`, `timeout`, or a sub-agent error) is a stop: the deployed code is not provably `origin/<DEV_BRANCH>`'s head, or the app is not up, and testing it would test the wrong thing or nothing. Tell the user the verdict in one line and suggest fixing the dev deploy or switching `BDD_RELEASE_TARGET` to `local`. Without `DEPLOY_VERIFY`, say in one line that the deployed SHA could not be checked, and continue.
+- `local`: a clean worktree of `origin/<DEV_BRANCH>`, created from the repository root with `git worktree add .issue-flow/worktrees/release-check origin/<DEV_BRANCH>`, with the app started by the config's `webServer`. The worktree stays inside the project, in a gitignored directory (APPLY.md Phase 5), so working there needs no extra permission. A fresh worktree has no `node_modules` (it is gitignored), so install dependencies first, from the repository root: `npm ci --prefix .issue-flow/worktrees/release-check/<BDD_DIR>`, and the same for its app directory (or the project's equivalent). Without them `<BDD_GEN_CMD>` fails, no report is written, and the run reads as red for the wrong reason.
 
-First run `git rev-parse origin/<DEV_BRANCH> && git rev-parse --short origin/<DEV_BRANCH>` as its own call. The full SHA it prints is `<TESTED_SHA>`, the exact commit this regression proves, and the short one is `<tested-sha7>`. Then, in one call:
+First run `git rev-parse origin/<DEV_BRANCH> && git rev-parse --short origin/<DEV_BRANCH>` as its own call. The full SHA it prints is `<TESTED_SHA>`, the exact commit this regression proves, and the short one is `<tested-sha7>`. Then, in one call from the repository root. The parentheses make it a subshell, so the `cd` ends with the call: a plain `cd` would persist into every later Bash call of this session, and the worktree copy and removal below would then run from the wrong directory (or from inside the worktree being removed).
 
 ```bash
-cd <BDD_DIR>                                   # for `local`: cd .issue-flow/worktrees/release-check/<BDD_DIR>
-RUN=release-<tested-sha7>
-export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
-export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>      # `dev` only; leave unset for `local`
-export BDD_FRESH_SERVER=1 BDD_PORT=<FREE_PORT> # `local` only: start the worktree's own app, never reuse a running one
-<BDD_GEN_CMD> && <BDD_TEST_CMD>                # no --grep: everything
-node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Release regression — $RUN" \
-  --evidence "index.html in this run's zip (the release asset) or locally in $BDD_REPORT_DIR/" --out $BDD_REPORT_DIR/trace.md
+(
+  cd <BDD_DIR>                                   # for `local`: cd .issue-flow/worktrees/release-check/<BDD_DIR>
+  RUN=release-<tested-sha7>
+  export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
+  export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>      # `dev` only; leave unset for `local`
+  export BDD_FRESH_SERVER=1 BDD_PORT=<FREE_PORT> # `local` only: start the worktree's own app, never reuse a running one
+  <BDD_GEN_CMD> && <BDD_TEST_CMD>                # no --grep: everything
+  node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Release regression — $RUN" \
+    --evidence "index.html in this run's zip (the release asset) or locally in $BDD_REPORT_DIR/" --out $BDD_REPORT_DIR/trace.md
+)
 ```
 
 For `local`, copy the run's directory back into the main checkout, so step 6.5 and later re-runs find it, then remove the worktree. From the repository root (`cp` inside the project needs no rule under `acceptEdits`):
@@ -259,7 +261,7 @@ On the user's confirmation:
 
 - tick the confirmed items `[x]` in the release PR body (`mcp__github__update_pull_request`) **and** in each issue's `## Prod checklist` (`mcp__github__issue_write(method=update, body=…)` — edit only those checkbox lines, never rewrite the rest of the body);
 - if some items are confirmed as "not needed anymore", strike them (`- [x] ~~…~~ — not needed: <reason>`) rather than deleting them;
-- once every **Before deploy** item is checked → continue to 4.1, then 4a/4b, in the same turn.
+- once every **Before deploy** item is checked → continue to 4.1 and 4.2, then 4a/4b, in the same turn.
 
 The ticks are the durable state: a re-run after the session died finds them in the PR body and does not ask again. The user may also tick the boxes on GitHub directly — that counts as confirmation. With no unchecked **Before deploy** item, this sub-step is a silent pass-through.
 
@@ -273,6 +275,14 @@ The release PR's head is the live `DEV_BRANCH`, not a snapshot. Anything merged 
 - **Different** → `DEV_BRANCH` moved. Disarm auto-merge if an earlier run armed it (`gh pr merge --disable-auto <PR>`), go back to step 3.5 and run the regression on the new head. Do not merge on the old result.
 
 Without `BDD: on` there is no regression to protect; skip this step and the SHA pins below.
+
+#### 4.2. Mergeability — a release PR is normally "behind", and that is fine
+
+Read `mergeable` and `mergeable_state` from `mcp__github__pull_request_read(method=get, …)` before arming or merging, and again after each wait:
+
+- `dirty` (or `mergeable: false`) → a merge conflict with `PROD_BRANCH`. Disarm auto-merge if armed (`gh pr merge --disable-auto <PR>`), then stop and ask: the conflict fork of the Mode section.
+- `behind` → expected after the first release. Every release lands on `PROD_BRANCH` as a merge commit that never flows back into `DEV_BRANCH`, so `PROD_BRANCH` always has a commit the release PR's head lacks. It does not block anything as long as `PROD_BRANCH`'s protection does **not** require branches to be up to date (`"strict": false`, docs/GITHUB-SETUP.md step 5b). **Never** "fix" it with an update-branch call: that would merge `PROD_BRANCH` into `DEV_BRANCH` from here, move the head away from `TESTED_SHA`, and push code to `DEV_BRANCH` outside a feature PR. If the checks are green and the PR still does not merge (4a), or the merge call is refused as out of date (step 5), `PROD_BRANCH` requires up-to-date branches. Disarm auto-merge, stop, and tell the user to set `"strict": false` on `PROD_BRANCH` (docs/GITHUB-SETUP.md step 5b), then re-run.
+- anything else → continue.
 
 #### 4a. `AUTO_MERGE: true` — hand the merge to GitHub
 
@@ -289,6 +299,7 @@ gh pr merge --auto --merge --match-head-commit <TESTED_SHA> <PR>
 Then wait the way `/work-on-issue` step 6 does (foreground `sleep` is blocked): **one** `gh pr checks <PR> --watch --interval 30` call with the Bash tool's `timeout` set to 600000, so **at most ~10 minutes**. Then read the PR (`mcp__github__pull_request_read`, `method=get` and `method=get_status`). If the checks passed but it has not merged yet, read it once or twice more: GitHub merges within a minute or so.
 
 - **Merged in the window** → step 5's post-merge sync.
+- **`dirty`, or checks green but not merging because the branch is out of date** → stop as step 4.2 says.
 - **The PR head changed** (with `BDD: on`, compare `head.sha` with `TESTED_SHA` after the wait) → disarm (`gh pr merge --disable-auto <PR>`) and go back to step 3.5.
 - **Still pending** → end the turn cleanly: the release PR is armed and will merge itself on green. Tell the user that re-running `/issue-flow:push-to-prod` afterwards finishes the wrap-up (step 6–7).
 - **A check failed** → auto-merge stays armed but will not fire. Stop. Release-PR fixes go through a normal feature PR into `develop` (then re-run `/push-to-prod`). Do not push directly to `develop` from this skill.
@@ -326,7 +337,7 @@ mcp__github__merge_pull_request(
 
 **Not** `squash`. A squash collapses develop's history into a single new SHA on `main`; the next release then sees add/add conflicts on every file touched in the previous release because the original commits are unreachable from `main`.
 
-If merge fails due to a conflict with `main` — stop and ask (this is a product fork). If it fails because the head no longer matches `expectedHeadSha`, `DEV_BRANCH` moved since the regression: go back to step 3.5.
+If merge fails due to a conflict with `main` — stop and ask (this is a product fork). If it fails because the head branch is out of date, `PROD_BRANCH` requires up-to-date branches: stop as step 4.2 says. If it fails because the head no longer matches `expectedHeadSha`, `DEV_BRANCH` moved since the regression: go back to step 3.5.
 
 Sync local refs after the merge:
 
@@ -356,6 +367,8 @@ Agent(
 )
 ```
 
+If `<ISSUES>` is empty (step 2 found none), leave the `issues=` token out entirely: `<SHA> prod`. An empty `issues=` is not "no issues" to the skill.
+
 Surface the returned **verdict** in the step-7 wrap-up. A non-success verdict does not roll back the release (the merge stands); it is operational feedback that the production deploy needs attention. Best-effort: a subagent error must not block step 6.
 
 ### 6. The release record
@@ -382,17 +395,19 @@ gh release view regression-<sha7>
 ```
 
 - **It exists** → the evidence is already published. Skip `create` and `upload`, and go straight to the links below.
-- **Not found** → publish it:
+- **Not found** → publish it, from the repository root, in a subshell so the `cd` does not outlive the call:
 
 ```bash
-cd <BDD_DIR>/<BDD_REPORT_DIR>
-zip -qr regression-<sha7>.zip "<run-id>"      # index.html (screenshots embedded), report.json, trace.md
-gh release create regression-<sha7> --prerelease --target <PROD_MERGE_SHA> \
-  --title "Regression evidence — release <YYYY-MM-DD>" --notes-file "<run-id>/trace.md"
-gh release upload regression-<sha7> regression-<sha7>.zip
+(
+  cd <BDD_DIR>/<BDD_REPORT_DIR>
+  zip -qr regression-<sha7>.zip "<run-id>" &&     # index.html (screenshots embedded), report.json, trace.md
+  gh release create regression-<sha7> --prerelease --target <PROD_MERGE_SHA> \
+    --title "Regression evidence — release <YYYY-MM-DD>" --notes-file "<run-id>/trace.md" &&
+  gh release upload regression-<sha7> regression-<sha7>.zip
+)
 ```
 
-If `create` succeeded earlier but `upload` did not, the release exists without its zip. In that case run only the `upload` line, with `--clobber`.
+If `create` succeeded earlier but `upload` did not, the release exists without its zip. In that case run only the `upload` line, with `--clobber`, inside the same `( cd <BDD_DIR>/<BDD_REPORT_DIR> && … )` subshell.
 
 (`gh` here is a scoped exception like arming auto-merge: the GitHub MCP server cannot create releases or upload assets. Without `zip`, on Windows, the PowerShell `Compress-Archive` cmdlet does the same job, but no example rule pre-approves it, so the unattended run prompts once there; add a rule for it if that matters.) If the zip exceeds 2 GB, the per-asset limit, upload `index.html` and `trace.md` separately instead.
 
@@ -433,7 +448,7 @@ Post it last, after steps 5.5–6.5 finished or failed. A failed step is written
 - Do not skip waiting for green CI before merge.
 - Never merge, or arm auto-merge on, a release PR while its `## Before deploy` section has an unchecked item — and never tick an item the user did not confirm.
 - Never write a secret **value** into a PR or issue — only the variable's name and where to set it.
-- Do not use `gh` CLI for PR operations — only `mcp__github__*`. The `gh release` calls of step 6.5 are a scoped exception (MCP cannot create releases or upload assets).
+- Do not use `gh` CLI for PR operations — only `mcp__github__*`. The scoped exceptions, each because MCP cannot do it, are exactly these: arming and disarming auto-merge with `gh pr merge --auto` and `gh pr merge --disable-auto` (steps 3.5, 4.0, 4.1, 4.2, 4a); waiting for CI with `gh pr checks` (steps 4a, 4b); and the `gh release` calls of step 6.5 (creating the evidence prerelease and uploading its asset). Never a bare `gh pr merge <PR>`, and never an update-branch call on the release PR (step 4.2).
 - Never merge, or arm auto-merge on, a release PR while the step-3.5 regression is red, unless the user explicitly accepted the named failures, and that acceptance is recorded in `## Regression`.
 - Do not create local plan files. The release lives in the PR body.
 - Do not put `Closes #N` in a release PR body — those issues are already closed, and the line would read as if the release closed them.

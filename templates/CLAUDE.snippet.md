@@ -152,10 +152,13 @@ runs in `<USER_LANGUAGE>` (also set as `USER_LANGUAGE` in `.claude/flow.config.m
 
 - For all issue/PR operations use `mcp__github__*` (see `.mcp.json`). Do not use `gh` for issue/PR ops —
   MCP returns structured responses and one source of truth.
-- `gh` is allowed for what MCP doesn't cover (local auth, repo variables/secrets setup) plus three
-  scoped exceptions the commands document inline: the project-board GraphQL mutation, the code-review
-  skill's own PR comment, arming/disarming auto-merge (`gh pr merge --auto` / `--disable-auto`, which
-  MCP cannot do), and creating a missing flow label.
+- `gh` is allowed for what MCP doesn't cover (local auth, repo variables/secrets setup) plus the
+  scoped exceptions the commands document inline, each because MCP cannot do it: the project-board
+  GraphQL calls; creating a missing flow label (`gh label create`); the code-review skill's own PR
+  comment and its `gh pr diff` fallback; arming/disarming auto-merge (`gh pr merge --auto` /
+  `--disable-auto`); waiting for and reading CI (`gh pr checks`, `gh run view`); reading whether
+  auto-merge is armed (`gh pr view`); and the regression-evidence prerelease (`gh release view` /
+  `create` / `upload`). Never a bare `gh pr merge <PR>`.
 
 ## Infrastructure we rely on
 
