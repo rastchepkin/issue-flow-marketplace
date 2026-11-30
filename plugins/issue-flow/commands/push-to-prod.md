@@ -177,6 +177,7 @@ cd <BDD_DIR>                                   # in the worktree for `local`
 RUN=release-$(git rev-parse --short origin/<DEV_BRANCH>)
 export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
 export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>      # `dev` only; leave unset for `local`
+export BDD_FRESH_SERVER=1 BDD_PORT=<free port> # `local` only: start the worktree's own app, never reuse a running one
 <BDD_GEN_CMD> && <BDD_TEST_CMD>                # no --grep: everything
 node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Release regression — $RUN" \
   --evidence "index.html in this run's zip (the release asset) or locally in $BDD_REPORT_DIR/" > $BDD_REPORT_DIR/trace.md

@@ -2,12 +2,18 @@
 // Copy into BDD_DIR (see .claude/flow.config.md). The issue-flow commands drive it through env vars:
 //   BDD_BASE_URL    app under test; unset → the webServer below starts the app locally
 //   BDD_REPORT_DIR  where this run's report goes (bdd-reports/<run-id>); unset → bdd-reports/latest
+//   BDD_PORT        port of the locally started app; unset → 3000
+//   BDD_FRESH_SERVER  set (=1) → never reuse a server already on BDD_PORT; start this checkout's app or fail.
+//                   The flow sets it, with a spare BDD_PORT, for runs in a clean worktree of DEV_BRANCH:
+//                   reusing whatever already listens there (often the feature branch's dev server) would
+//                   test the wrong code.
 // and select scenarios with `--grep` on Gherkin tags (@spec-<issue>-AC-<n>, @area-<name>, @backfill).
 import { defineConfig, devices } from '@playwright/test';
 import { defineBddConfig, cucumberReporter } from 'playwright-bdd';
 
 const reportDir = process.env.BDD_REPORT_DIR ?? 'bdd-reports/latest';
-const baseURL = process.env.BDD_BASE_URL ?? 'http://localhost:3000'; // ← this project's local URL
+const port = process.env.BDD_PORT ?? '3000'; // ← this project's default local port
+const baseURL = process.env.BDD_BASE_URL ?? `http://localhost:${port}`;
 
 const testDir = defineBddConfig({
   features: 'features/**/*.feature',
@@ -33,9 +39,12 @@ export default defineConfig({
   webServer: process.env.BDD_BASE_URL
     ? undefined
     : {
-        command: 'npm run dev', // ← this project's start command (or `docker compose up`)
+        command: 'npm run dev', // ← this project's start command (or `docker compose up`); it must honor PORT
         url: baseURL,
-        reuseExistingServer: true,
+        env: { PORT: port },
+        // Reusing a running dev server is a convenience for local runs. It is off when BDD_FRESH_SERVER is set,
+        // and on CI: there, an already-occupied port means something is wrong.
+        reuseExistingServer: !process.env.CI && !process.env.BDD_FRESH_SERVER,
         timeout: 180_000,
       },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
