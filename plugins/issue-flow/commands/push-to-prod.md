@@ -182,21 +182,29 @@ Feature PRs only ran their own areas, locally. Before `DEV_BRANCH` reaches produ
 **Target** (`BDD_RELEASE_TARGET`):
 
 - `dev` (default): the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`, which is literally what will be promoted. First make sure it runs `origin/<DEV_BRANCH>`'s head. If `DEPLOY_VERIFY` is configured, dispatch the `DEPLOY_VERIFY_SKILL` sub-agent (as in step 5.5, with arguments `<git rev-parse origin/<DEV_BRANCH>> dev` and no `issues=`: only the SHA matters here). If it reports a different SHA, stop: the dev deploy is behind, and testing it would test the wrong code. Without `DEPLOY_VERIFY`, say in one line that the deployed SHA could not be checked, and continue.
-- `local`: a clean worktree of `origin/<DEV_BRANCH>` (`git worktree add ../release-check origin/<DEV_BRANCH>`), with the app started by the config's `webServer`. A fresh worktree has no `node_modules` (it is gitignored), so install dependencies first: `npm ci` in the worktree's `<BDD_DIR>` and in its app directory (or the project's equivalent). Without them `<BDD_GEN_CMD>` fails, no report is written, and the run reads as red for the wrong reason. Remove the worktree afterwards with `git worktree remove --force ../release-check`: `--force` is needed because the installed `node_modules` are untracked files, which a plain `git worktree remove` refuses to discard.
+- `local`: a clean worktree of `origin/<DEV_BRANCH>`, created from the repository root with `git worktree add .issue-flow/worktrees/release-check origin/<DEV_BRANCH>`, with the app started by the config's `webServer`. The worktree stays inside the project, in a gitignored directory (APPLY.md Phase 5), so `cd` into it and working there need no extra permission. A fresh worktree has no `node_modules` (it is gitignored), so install dependencies first: `npm ci` in the worktree's `<BDD_DIR>` and in its app directory (or the project's equivalent). Without them `<BDD_GEN_CMD>` fails, no report is written, and the run reads as red for the wrong reason.
+
+First run `git rev-parse origin/<DEV_BRANCH> && git rev-parse --short origin/<DEV_BRANCH>` as its own call. The full SHA it prints is `<TESTED_SHA>`, the exact commit this regression proves, and the short one is `<tested-sha7>`. Then, in one call:
 
 ```bash
-cd <BDD_DIR>                                   # in the worktree for `local`
-TESTED_SHA=$(git rev-parse origin/<DEV_BRANCH>)  # the exact commit this regression proves
-RUN=release-$(git rev-parse --short $TESTED_SHA)
+cd <BDD_DIR>                                   # for `local`: cd .issue-flow/worktrees/release-check/<BDD_DIR>
+RUN=release-<tested-sha7>
 export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
 export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>      # `dev` only; leave unset for `local`
-export BDD_FRESH_SERVER=1 BDD_PORT=<free port> # `local` only: start the worktree's own app, never reuse a running one
+export BDD_FRESH_SERVER=1 BDD_PORT=<FREE_PORT> # `local` only: start the worktree's own app, never reuse a running one
 <BDD_GEN_CMD> && <BDD_TEST_CMD>                # no --grep: everything
 node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Release regression — $RUN" \
-  --evidence "index.html in this run's zip (the release asset) or locally in $BDD_REPORT_DIR/" > $BDD_REPORT_DIR/trace.md
+  --evidence "index.html in this run's zip (the release asset) or locally in $BDD_REPORT_DIR/" --out $BDD_REPORT_DIR/trace.md
 ```
 
-For `local`, copy the run's directory back to `<BDD_DIR>/<BDD_REPORT_DIR>/` in the main checkout before removing the worktree, so step 6.5 and later re-runs find it.
+For `local`, copy the run's directory back into the main checkout, so step 6.5 and later re-runs find it, then remove the worktree. From the repository root (`cp` inside the project needs no rule under `acceptEdits`):
+
+```bash
+cp -r .issue-flow/worktrees/release-check/<BDD_DIR>/<BDD_REPORT_DIR>/release-<tested-sha7> <BDD_DIR>/<BDD_REPORT_DIR>/
+git worktree remove --force .issue-flow/worktrees/release-check
+```
+
+`--force` is needed because the installed `node_modules` are untracked files, which a plain `git worktree remove` refuses to discard.
 
 `bdd-trace.mjs` exits non-zero when any scenario failed or did not run, **when the report has no scenarios at all, and when none of them passed** (all skipped). Treat all of these as red.
 
@@ -278,16 +286,16 @@ gh pr merge --auto --merge --match-head-commit <TESTED_SHA> <PR>
 
 `--merge`, never `--squash` — see step 5 for why. The same precondition as in `/work-on-issue` step 6a applies: `--auto` only defers if `PROD_BRANCH` has **required status checks** in branch protection; with none, GitHub merges immediately and the CI gate is not real. Read the PR once right after arming: if it is already merged while `CI_CHECK_NAME` is still pending, say so plainly to the user and continue.
 
-Then poll `get_status` inline at ~30–45 second intervals for **at most ~10 minutes**:
+Then wait the way `/work-on-issue` step 6 does (foreground `sleep` is blocked): **one** `gh pr checks <PR> --watch --interval 30` call with the Bash tool's `timeout` set to 600000, so **at most ~10 minutes**. Then read the PR (`mcp__github__pull_request_read`, `method=get` and `method=get_status`). If the checks passed but it has not merged yet, read it once or twice more: GitHub merges within a minute or so.
 
 - **Merged in the window** → step 5's post-merge sync.
-- **The PR head changed** (with `BDD: on`, compare `head.sha` with `TESTED_SHA` on each poll) → disarm (`gh pr merge --disable-auto <PR>`) and go back to step 3.5.
+- **The PR head changed** (with `BDD: on`, compare `head.sha` with `TESTED_SHA` after the wait) → disarm (`gh pr merge --disable-auto <PR>`) and go back to step 3.5.
 - **Still pending** → end the turn cleanly: the release PR is armed and will merge itself on green. Tell the user that re-running `/issue-flow:push-to-prod` afterwards finishes the wrap-up (step 6–7).
 - **A check failed** → auto-merge stays armed but will not fire. Stop. Release-PR fixes go through a normal feature PR into `develop` (then re-run `/push-to-prod`). Do not push directly to `develop` from this skill.
 
 #### 4b. `AUTO_MERGE: false` — poll, then merge in step 5
 
-Poll at ~30–45 second intervals (no faster):
+Wait in the foreground with `gh pr checks <PR> --watch --interval 30`, at most two calls (Bash `timeout` 600000, then 300000: 15 minutes in total). Then read the result:
 
 ```
 mcp__github__pull_request_read(
@@ -300,7 +308,7 @@ mcp__github__pull_request_read(
 
 - **All checks success** → step 5.
 - **At least one failure** → stop. Release-PR fixes go through a normal feature PR into `develop` (then re-run `/push-to-prod`). Do not push directly to `develop` from this skill.
-- **Stuck > 15 minutes in pending/queued** → notify the user.
+- **Still pending/queued after the second wait** (> 15 minutes) → notify the user.
 
 ### 5. Merge as a merge-commit
 
@@ -365,7 +373,7 @@ So this step is just a check that the record is readable:
 
 The release run's report stays reachable for as long as the repo exists, with no extra infrastructure. It is attached to a GitHub **prerelease** that marks the shipped merge commit. It is a prerelease named `regression-…`, not a version: version tags stay the user's decision (see below).
 
-The tag is `regression-<sha7>`, where `<sha7>` is the short SHA of the `PROD_BRANCH` merge commit. It is built from the SHA only, with no date, so a re-run on any later day computes the same tag and finds the same release. Write the tag **as a literal** in every command, for example `regression-1a2b3c4`, never as `"$TAG"`. The permission rules in `.claude/settings.json` match the command's text, and only a literal `regression-…` matches them.
+The tag is `regression-<sha7>`, where `<sha7>` is the short SHA of the `PROD_BRANCH` merge commit `<PROD_MERGE_SHA>` (the release PR's `merge_commit_sha`, as in step 5.5). It is built from the SHA only, with no date, so a re-run on any later day computes the same tag and finds the same release. Write the tag **as a literal** in every command, for example `regression-1a2b3c4`, never as `"$TAG"`. The permission rules in `.claude/settings.json` match the command's text, and only a literal `regression-…` matches them.
 
 First check whether it is already published:
 
@@ -379,7 +387,7 @@ gh release view regression-<sha7>
 ```bash
 cd <BDD_DIR>/<BDD_REPORT_DIR>
 zip -qr regression-<sha7>.zip "<run-id>"      # index.html (screenshots embedded), report.json, trace.md
-gh release create regression-<sha7> --prerelease --target <PROD_BRANCH merge commit SHA> \
+gh release create regression-<sha7> --prerelease --target <PROD_MERGE_SHA> \
   --title "Regression evidence — release <YYYY-MM-DD>" --notes-file "<run-id>/trace.md"
 gh release upload regression-<sha7> regression-<sha7>.zip
 ```

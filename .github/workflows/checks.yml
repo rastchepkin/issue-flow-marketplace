@@ -15,3 +15,5 @@ jobs:
           node-version: 22
       - name: Command files match the example permission rules
         run: node scripts/check-permissions.mjs
+      - name: Permission checker regression tests
+        run: node scripts/check-permissions.test.mjs

@@ -114,28 +114,27 @@ Then the board move. Read `PROJECT_ID`, `STATUS_FIELD_ID`, and `OPTION_IN_PROGRE
 
 - **Graceful skip:** if any of the three is missing or blank, print one line — `Project board not configured (PROJECT_ID/STATUS_FIELD_ID/OPTION_IN_PROGRESS) — skipping In Progress move.` — and go straight to step 2. **Never** let this block the flow.
 
-Otherwise run the GraphQL via `gh api graphql` (a project-board mutation, not a PR/issue op, so it is outside the "only `mcp__github__*`" rule — a deliberate scoped exception, like the `gh`-based code review in step 5.5). Resolve the issue node id, ensure the issue is on the board, then set the status field.
+Otherwise run the GraphQL calls below with `gh` (a project-board mutation, not a PR/issue op, so it is outside the "only `mcp__github__*`" rule — a deliberate scoped exception, like the `gh`-based code review in step 5.5). Three calls, **each its own Bash call**, each on one line exactly as written: the settings pre-approve each query by its exact text, and a `$( … )` substitution would prompt. Paste the id each call prints, literally, into the next one.
+
+1. Resolve the issue node id. It prints `<ISSUE_NODE_ID>`:
 
 ```bash
-set -euo pipefail
-
-ISSUE_NODE_ID=$(gh api graphql \
-  -f query='query($owner:String!,$repo:String!,$num:Int!){repository(owner:$owner,name:$repo){issue(number:$num){id}}}' \
-  -f owner=<OWNER> -f repo=<REPO> -F num=$ARGUMENTS \
-  --jq '.data.repository.issue.id')
-
-ITEM_ID=$(gh api graphql \
-  -f query='mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}' \
-  -f p=<PROJECT_ID> -f c="$ISSUE_NODE_ID" \
-  --jq '.data.addProjectV2ItemById.item.id')
-
-gh api graphql \
-  -f query='mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){projectV2Item{id}}}' \
-  -f p=<PROJECT_ID> -f i="$ITEM_ID" -f f=<STATUS_FIELD_ID> -f o=<OPTION_IN_PROGRESS> \
-  > /dev/null
-
-echo "Issue #$ARGUMENTS moved to In Progress."
+gh api graphql -f query='query($owner:String!,$repo:String!,$num:Int!){repository(owner:$owner,name:$repo){issue(number:$num){id}}}' -f owner=<OWNER> -f repo=<REPO> -F num=$ARGUMENTS --jq '.data.repository.issue.id'
 ```
+
+2. Ensure the issue is on the board. It prints `<ITEM_ID>`:
+
+```bash
+gh api graphql -f query='mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}' -f p=<PROJECT_ID> -f c=<ISSUE_NODE_ID> --jq '.data.addProjectV2ItemById.item.id'
+```
+
+3. Set the status field:
+
+```bash
+gh api graphql -f query='mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){projectV2Item{id}}}' -f p=<PROJECT_ID> -f i=<ITEM_ID> -f f=<STATUS_FIELD_ID> -f o=<OPTION_IN_PROGRESS> --jq '.data.updateProjectV2ItemFieldValue.projectV2Item.id'
+```
+
+Then say `Issue #<N> moved to In Progress.`
 
 `addProjectV2ItemById` is idempotent — re-running on an issue already on the board just returns its existing item id, so resuming `/work-on-issue` is safe.
 
@@ -180,13 +179,13 @@ If several PRs match the branch (one closed, then a new one opened), the open or
 
 ```bash
 N=$ARGUMENTS
-# <SPEC_SHA>: the first spec-author commit on the branch (test(spec) or test(char))
-SPEC_SHA=$(git log --reverse --format=%H -E --grep="^test\((spec|char)\): #$N( |$)" origin/<DEV_BRANCH>..HEAD | head -1)
+# <SPEC_SHA>: the first spec-author commit on the branch (test(spec) or test(char)), the first line printed
+git log --reverse --format=%H -E --grep="^test\((spec|char)\): #$N( |$)" origin/<DEV_BRANCH>..HEAD | head -1
 # <SPEC_FILES>: every file those commits touched
 git log --format= --name-only -E --grep="^test\((spec|char)\): #$N( |$)" origin/<DEV_BRANCH>..HEAD | sort -u
 ```
 
-The `( |$)` after the number keeps `#12` from matching `#120`. If the issue has a spec (or `SPEC_TESTS` drafted one) but `SPEC_SHA` comes out empty, step 3.0 has not run yet. Re-enter there, not at step 3.
+Note both values from the output: later steps use them as literals. The `( |$)` after the number keeps `#12` from matching `#120`. If the issue has a spec (or `SPEC_TESTS` drafted one) but the first command prints nothing, step 3.0 has not run yet. Re-enter there, not at step 3.
 
 - `<PR>`: the open or merged PR from the table above.
 - `<MERGE_SHA>` (steps 7–8.5): the `merge_commit_sha` field from `mcp__github__pull_request_read(method=get, …, pullNumber=<PR>)`. Never use `git rev-parse HEAD` for it. Other PRs may have merged into `DEV_BRANCH` since this one.
@@ -428,19 +427,21 @@ Run the regression locally, with the app started by the config's `webServer`, so
 - `affected` (default): this issue's scenarios, plus every scenario in the areas it touches. The areas are the `@area-*` tags of every `.feature` file changed on this branch, plus the areas whose step definitions or screens the source diff touches. Grep expression: `@spec-<N>-|@area-<a1>|@area-<a2>…`.
 - `full`: everything (no `--grep`).
 
+First run `git rev-parse --short HEAD` as its own call and note the short SHA it prints as `<sha7>`. Then:
+
 ```bash
 cd <BDD_DIR>
-RUN=pr-<N>-$(git rev-parse --short HEAD)
+RUN=pr-<N>-<sha7>
 export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
 <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "<expression>"      # omit --grep for full
 node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
-  --evidence "$BDD_REPORT_DIR/index.html (local)" > $BDD_REPORT_DIR/trace.md
+  --evidence "$BDD_REPORT_DIR/index.html (local)" --out $BDD_REPORT_DIR/trace.md
 ```
 
 - **All green** → keep `$RUN` and `trace.md` for the PR body (step 5).
 - **A scenario of this issue is red** → the implementation is not done. Fix the code, never the scenario (step 3, rule 3).
 - **Any other scenario is red** → a regression this branch caused, unless the scenario is listed in `## Changes scenarios`, in which case the author already rewrote it. Fix the code. If the red scenario pins behavior that this issue really must change, and the issue does not say so, that is an AC/spec ambiguity fork (Mode): ask whether to add it to `## Changes scenarios`. If yes, update the issue, and the **author** rewrites the scenario.
-- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`, install dependencies in it (`npm ci` in `<BDD_DIR>` and in the app directory; a fresh worktree has no `node_modules`), then run with `BDD_FRESH_SERVER=1 BDD_PORT=<a free port>` so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Remove that worktree (`git worktree remove --force <path>`; the installed dependencies are untracked). Do not fix it here. Note it in the PR body, and continue.
+- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`. From the repository root: `git worktree add .issue-flow/worktrees/dev-check origin/<DEV_BRANCH>`. The worktree stays inside the project, in a gitignored directory, so working in it needs no extra permission. Install dependencies in it (`npm ci` in its `<BDD_DIR>` and in its app directory; a fresh worktree has no `node_modules`), then run from `.issue-flow/worktrees/dev-check/<BDD_DIR>` with `export BDD_FRESH_SERVER=1 BDD_PORT=<FREE_PORT>` on its own line, so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Remove that worktree from the repository root (`git worktree remove --force .issue-flow/worktrees/dev-check`; the installed dependencies are untracked). Do not fix it here. Note it in the PR body, and continue.
 
 The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-regression evidence is produced at `/push-to-prod`.
 
@@ -674,50 +675,28 @@ Act on it:
 
 **Skip unless** step 3.0 ran. This check uses no model judgment. It is plain text matching, so it cannot be argued with.
 
-All scratch files go to a temp directory **outside the repo**. A stray `declared.txt` in the worktree would make step 8's `/report` see uncommitted changes and stop.
+The check is the shipped script `.issue-flow/spec-trace.mjs` (installed by APPLY.md Phase 5). It reads the issue body from a file and the test tags from git, and prints the lists. Its scratch file lives in `.issue-flow/scratch/`, which is gitignored, so step 8's `/report` sees no uncommitted changes.
 
-Shell variables do not survive between Bash calls, so do it in this order:
-
-1. Run `mktemp -d` on its own and note the path it prints.
-2. Write the issue body to `<that path>/issue.md` (with the Write tool).
-3. Run the block below as **one** Bash call, with `T=` set to that literal path.
+1. Write the issue body (as read in step 1) to `.issue-flow/scratch/issue-<N>.md` with the Write tool.
+2. Run the script, with `--bdd-dir <BDD_DIR>` only when `BDD: on`:
 
 ```bash
-N=<N>
-T="<the path mktemp printed>"   # holds issue.md from step 2
-# Only DEFINITION lines declare an ID: a list item that starts with it
-# ("- [ ] AC-1: …", "- RISK-1 [high]: …", "- **EDGE-2** (US1): …").
-# An ID merely mentioned elsewhere ("race like EDGE-2") declares nothing.
-DEF='^[[:space:]]*- (\[[ xX]\] )?\**(AC|RISK|EDGE|INV)-[0-9]+'
-first_id() { sed -E 's/^[[:space:]]*- (\[[ xX]\] )?\**((AC|RISK|EDGE|INV)-[0-9]+).*/\2/'; }
-# IDs the issue declares, minus the manual ones
-grep -E "$DEF" "$T/issue.md" | grep -v '(manual:' | first_id | sort -u > "$T/declared.txt"
-# IDs the tests claim. Same TESTS array as step 3.6 (keep the :(glob) prefixes)
-TESTS=(':(glob)**/test_*.py' ':(glob)**/*_test.go' ':(glob)**/*.test.*' ':(glob)**/tests/**' ':(glob)**/__tests__/**' ':(glob)**/conftest.py')
-git grep -hoE "spec: .*" -- "${TESTS[@]}" \
-  | grep -oE "#$N/(AC|RISK|EDGE|INV)-[0-9]+" | sed "s|#$N/||" | sort -u > "$T/tagged.txt"
-# with BDD on: scenario tags count as tests too
-git grep -hoE "@spec-$N-(AC|RISK|EDGE|INV)-[0-9]+" -- ':(glob)<BDD_DIR>/features/**/*.feature' \
-  | sed "s|@spec-$N-||" | sort -u > "$T/scenarios.txt"
-cat "$T/tagged.txt" "$T/scenarios.txt" | sort -u > "$T/covered.txt"   # not `sort -o`: a write flag makes sort prompt
-comm -23 "$T/declared.txt" "$T/covered.txt"   # uncovered: declared but no test
-comm -13 "$T/declared.txt" "$T/covered.txt"   # orphans: a tag for an ID the issue does not declare
-# with BDD on: every AC needs a scenario, not just a unit test
-grep -E "$DEF" "$T/issue.md" | grep -vE '\((manual|no-bdd):' | first_id | grep '^AC-' | sort -u > "$T/ac.txt"
-comm -23 "$T/ac.txt" "$T/scenarios.txt"      # ACs without a scenario
+node .issue-flow/spec-trace.mjs <N> .issue-flow/scratch/issue-<N>.md --bdd-dir <BDD_DIR>
 ```
+
+It prints `declared`, `tagged`, `scenarios` (BDD on), `uncovered`, `orphans` and `acs-without-scenario` (BDD on), one list per line, and exits 0 only when the last three are all `(none)`. Only definition lines declare an ID (a list item that starts with it: `- [ ] AC-1: …`, `- RISK-1 [high]: …`, `- **EDGE-2** (US1): …`). `(manual: …)` IDs are not declared, and `(no-bdd: …)` ACs need no scenario. The test files it searches are the step-3.6 `TESTS` pathspecs. If you adapted those to this project, the same array at the top of the script must match.
 
 - **ACs without a scenario** (BDD on) → treat them like uncovered IDs: back to the author.
 - **Uncovered** IDs → re-dispatch the step-3.0 author for exactly those IDs (with the same isolation, but it may now read the code). Then repeat this check. If an ID still has no test, stop and ask.
 - **Orphans** → a test claims a requirement that does not exist. Ask the author to re-tag it or remove the tag. Do not edit it yourself.
-- Both empty → build the matrix for the PR body (step 5). For each ID: its tests (`git grep -n "#$N/<ID>"`) and their status from the last `TEST_CMD` run. Every tagged test must be green, and manual IDs are listed as `manual: <reason>`.
+- All empty (exit 0) → build the matrix for the PR body (step 5). For each ID: its tests (`git grep -n "#<N>/<ID>"`) and their status from the last `TEST_CMD` run. Every tagged test must be green, and manual IDs are listed as `manual: <reason>`.
 
 ### 4. Commit and push
 
 Conventional-style in English (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`). One logically coherent commit per change, not "WIP".
 
 ```bash
-git add <specific files>
+git add <specific-files>
 git commit -m "<type>: <short summary>"
 git push -u origin <type>/$ARGUMENTS-<kebab-summary>
 ```
@@ -892,6 +871,20 @@ Return exactly one JSON object as your final message, nothing else:
 
 The CI check to wait on is named `CI_CHECK_NAME` (from `.claude/flow.config.md`; default `CI`), triggered on `pull_request`. A PR is **never** merged before it passes — even if everything is green locally.
 
+**How to wait for CI.** Foreground `sleep` is blocked, and a background wait dies when the container is reclaimed. So wait with one foreground Bash call that blocks until the checks finish:
+
+```bash
+gh pr checks <PR> --watch --interval 30
+```
+
+Run it with the Bash tool's `timeout` parameter set to `600000` (10 minutes, the maximum). It returns when every check has finished (exit 0: all passed; non-zero: one failed), or the tool stops it at the timeout, which means still pending. Either way, then read the authoritative state with `mcp__github__pull_request_read(method=get_status, …)`, and with `method=get` for whether the PR merged.
+
+**How to read a red check.** `gh pr checks <PR>` lists every check with a link. The run id is the number after `/actions/runs/` in the failing check's link. Then this prints only the failed steps' logs:
+
+```bash
+gh run view <run-id> --log-failed
+```
+
 Which path you take depends on `AUTO_MERGE` in `.claude/flow.config.md`.
 
 #### 6a. `AUTO_MERGE: true` — hand the merge to GitHub (recommended)
@@ -908,11 +901,11 @@ Keep this exact order: flags first, PR number last. The pre-approved permission 
 
 > ⚠️ **Precondition, and it is not optional.** `--auto` only defers the merge if the base branch has **required status checks** configured in branch protection. With none configured, GitHub merges **immediately** — silently bypassing the CI gate. So right after arming it, read the PR once: if it is **already merged** while `CI_CHECK_NAME` is still pending or queued, that misconfiguration just fired. Say so plainly to the user — `auto-merge merged the PR before CI ran — <DEV_BRANCH> has no required status checks in branch protection; fix that before the next run` — and carry on to step 7. The merge cannot be undone, but the user must know the gate is not real.
 
-With auto-merge armed, poll `get_status` inline at ~30–45 second intervals for **at most ~10 minutes**, then take whichever branch applies:
+With auto-merge armed, wait as described above: **one** `gh pr checks <PR> --watch --interval 30` call, so **at most ~10 minutes**. Then read the PR and take whichever branch applies. If the checks passed but the PR is not merged yet, read it once or twice more: GitHub merges within a minute or so of the last green check.
 
 - **Merged within the window** → continue to step 7 in the same turn. This is the common case; nothing is lost.
 - **Still pending after ~10 minutes** → **end the turn cleanly.** Tell the user the PR is armed and will merge itself when CI goes green, and that re-running `/issue-flow:work-on-issue $ARGUMENTS` at any later point picks up at the report (step 2's resume table routes there). Do **not** keep polling, and do **not** offload the wait to a background task.
-- **A check fails** → auto-merge stays armed but will not fire. Read the failing job's logs and fix locally (up to 2–3 iterations). Every CI-fix push is new code that no security review has seen, and an armed PR merges it as soon as CI turns green. So for each iteration, in this order:
+- **A check fails** → auto-merge stays armed but will not fire. Read the failing job's logs (`gh run view <run-id> --log-failed`, see above) and fix locally (up to 2–3 iterations). Every CI-fix push is new code that no security review has seen, and an armed PR merges it as soon as CI turns green. So for each iteration, in this order:
   1. `gh pr merge --disable-auto <PR>` — disarm **before** the push;
   2. commit and `git push` the fix;
   3. re-run the step-5.6 security sub-agent (same prompt) on the pushed tree. `verdict: findings` → stop as step 5.6 says, and leave auto-merge off;
@@ -922,7 +915,7 @@ With auto-merge armed, poll `get_status` inline at ~30–45 second intervals for
 
 #### 6b. `AUTO_MERGE: false` — poll, then merge via MCP
 
-Poll status via MCP at ~30–45 second intervals (no faster) until all checks complete. Run this poll **inline** — repeated MCP calls within your own turn. **Never** offload the wait to a background `Bash`/`sleep` task: such waits die on container reclaim and leave the flow hanging.
+Wait as described above until all checks complete: at most two `gh pr checks <PR> --watch --interval 30` calls, the first with `timeout` 600000 and the second with 300000 (15 minutes in total). Wait in the foreground, inside your own turn. **Never** offload the wait to a background `Bash`/`sleep` task: such waits die on container reclaim and leave the flow hanging. Then read the result:
 
 ```
 mcp__github__pull_request_read(method=get_status, owner=<OWNER>, repo=<REPO>, pullNumber=<PR>)
@@ -934,8 +927,8 @@ mcp__github__pull_request_read(method=get_status, owner=<OWNER>, repo=<REPO>, pu
   mcp__github__merge_pull_request(owner=<OWNER>, repo=<REPO>, pullNumber=<PR>, merge_method=squash)
   ```
 
-- **At least one failure** → read the failing job's logs, fix locally (up to 2–3 iterations: commit, push, wait for CI again). After each CI-fix push, re-run the step-5.6 security sub-agent on the pushed tree before you merge: the fix is code the earlier pass never saw. `verdict: findings` → stop as step 5.6 says. If you cannot fix it — stop and ask the user.
-- **Stuck > 15 minutes in pending/queued** → stop and notify the user. Re-running the command later resumes here.
+- **At least one failure** → read the failing job's logs (`gh run view <run-id> --log-failed`, see above), fix locally (up to 2–3 iterations: commit, push, wait for CI again). After each CI-fix push, re-run the step-5.6 security sub-agent on the pushed tree before you merge: the fix is code the earlier pass never saw. `verdict: findings` → stop as step 5.6 says. If you cannot fix it — stop and ask the user.
+- **Still pending/queued after the second wait** (> 15 minutes) → stop and notify the user. Re-running the command later resumes here.
 
 ### 7. After the merge
 

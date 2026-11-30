@@ -37,6 +37,8 @@ If `.claude/flow.config.md` is missing or lacks the `DEPLOY_*` keys, stop and te
 
 ## Steps
 
+**How to wait.** Foreground `sleep` is blocked. Every "wait ~30s" below means: start `sleep 30` as a Bash call with `run_in_background: true` (pre-approved by APPLY.md Phase 7), and do the next check when it reports that it finished. Never start a longer background wait: the poll budget is kept by counting these 30-second waits.
+
 ### 1. Find the deployment for the merge SHA
 
 ```
@@ -45,24 +47,24 @@ mcp__dokploy__deployment-all(applicationId=<DEPLOY_<ENV>_APP_ID>)
 
 Each record carries `description: "Commit: <full-sha>"`, a `status` (`running` | `done` | `error`), `finishedAt`, `errorMessage`, `logPath`. Match the record whose `Commit:` value **starts with** the merge SHA.
 
-- **No matching deployment yet** → Dokploy may not have picked up the push. Wait ~30s and re-list, up to ~5 min. If still absent → verdict `no-deploy` (push did not trigger a build — likely webhook/branch-filter; surface to caller).
+- **No matching deployment yet** → Dokploy may not have picked up the push. Wait ~30s and re-list, up to ~5 min (10 waits). If still absent → verdict `no-deploy` (push did not trigger a build — likely webhook/branch-filter; surface to caller).
 
 If the app id ever drifts, re-resolve it via `mcp__dokploy__project-all` (project `DOKPLOY_PROJECT_NAME` → the env's application). `project-all` returns only names/ids — **no env** — so it is safe. Do **not** re-resolve via `domain-byApplicationId` / `application-one` (they embed the `env` block — secrets).
 
 ### 2. Poll to a terminal state
 
-Re-list `deployment-all` at **~30–45s intervals** (no faster) until the matched record's `status` leaves `running`:
+Re-list `deployment-all` after each ~30s wait (no faster) until the matched record's `status` leaves `running`:
 
 - `done` → step 3.
 - `error` → step 4.
-- **Stuck `running` > 15 min** → verdict `timeout` with `deploymentId` and `logPath`.
+- **Stuck `running` > 15 min** (30 waits) → verdict `timeout` with `deploymentId` and `logPath`.
 
 ### 3. Confirm the deployed SHA
 
-"Build succeeded" ≠ "new image is serving". Give the container a moment to swap, then GET `DEPLOY_<ENV>_HEALTH_URL` (`-L` follows a trailing-slash redirect, `-f` still fails on a real 4xx/5xx):
+"Build succeeded" ≠ "new image is serving". Give the container a moment to swap, then GET `DEPLOY_<ENV>_HEALTH_URL` (`-L` follows a trailing-slash redirect, `-f` still fails on a real 4xx/5xx). curl does the re-check waiting itself: on a failure it retries 6 times, 30 seconds apart (~3 min, boot / migrations), in one foreground call. Write the command exactly like this, because APPLY.md pre-approves it by its full text:
 
 ```bash
-curl -fsSL <DEPLOY_<ENV>_HEALTH_URL>
+curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors <DEPLOY_<ENV>_HEALTH_URL>
 ```
 
 Parse the JSON `<HEALTH_SHA_FIELD>`.
@@ -70,7 +72,7 @@ Parse the JSON `<HEALTH_SHA_FIELD>`.
 - field **starts with** the merge SHA (or vice-versa for short SHAs) → **verdict `deployed`**. Proceed to the optional Playwright check.
 - field == `"unknown"` (or absent) → the running image has no SHA baked in (the `GIT_SHA`/`SOURCE_COMMIT` build-arg wiring did not take effect). Verdict `sha-unknown` (deploy succeeded but unverifiable — surface; do not loop).
 - field is a **different** real SHA → running image is stale or a newer deploy raced. Re-poll `deployment-all` once: if a newer deployment for this SHA is `running`, resume step 2; else verdict `sha-mismatch` with both SHAs.
-- `curl` fails (non-2xx / refused) → app not answering. Re-check after ~30s up to ~3 min (boot / migrations). If still failing:
+- `curl` still fails after its retries (non-2xx / refused) → app not answering:
   - **HTTP 5xx** (app up but erroring) → read redacted runtime logs (**step 3.6**), return verdict `health-unreachable` with the status **and** the log excerpt.
   - **refused / non-5xx** (never came up) → verdict `health-unreachable` with the status (no runtime logs to read).
 
