@@ -292,5 +292,5 @@ Return the user the number and URL of the created issue in one line, and say whi
 
 - Do not create files in `.claude/plans/`, `notes/` (for an active task), or `*-plan.md` at the repo root. The plan lives **only** in the issue body.
 - Do not write the tests, or test code, into the issue. The spec says *what* must hold. The test author decides *how* to check it.
-- Do not use `gh issue create` — only `mcp__github__issue_write`. The one scoped `gh` exception is creating a missing `BACKLOG_LABEL` (step 5), which is a label mutation, not an issue operation.
+- Do not use `gh issue create` — only `mcp__github__issue_write`. The scoped `gh` exceptions are creating a missing `BACKLOG_LABEL` or `PROD_ACTION_LABEL` (step 5). They are label mutations, not issue operations.
 - Under `-auto`, do not show a preview before creation when the discussion is clear — that mode is autonomous. (Default mode is the opposite: the step 0.3 sign-off is required before creating.)

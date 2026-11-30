@@ -47,7 +47,8 @@
 <!-- The board uses GitHub's DEFAULT three columns: Todo / In Progress / Done. Two of the three
      moves are GitHub's own built-in project workflows and need nothing here:
         Todo  ← "Item added to project"
-        Done  ← "Item closed"  (the PR's `Closes #N` closes the issue on merge)
+        Done  ← "Item closed"  (work-on-issue step 7a closes the issue after the merge. The PR's
+                                 `Closes #N` does NOT: PRs target DEV_BRANCH, not the default branch)
      "Work has started" has no native trigger, so work-on-issue step 1.5 sets In Progress itself —
      that is what these three keys are for. Discover them with the `gh api graphql` query in
      docs/GITHUB-SETUP.md. Leave any of the three BLANK to disable the move; work-on-issue then

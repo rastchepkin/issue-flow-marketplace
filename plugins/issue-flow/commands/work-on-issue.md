@@ -169,9 +169,28 @@ Combine that with the report-comment signal from step 1 and re-enter at the matc
 | PR **open**, code-review marker present | **step 5.5 + 5.6, resume path**: finish the one round of fixes if the marker lists any and their commit is missing, then the security review, then step 6. The security review always re-runs on resume: it leaves no artifact to detect, and re-running a hard gate is the safe direction |
 | PR **merged**, no `/report` comment on the issue | **step 7a** (close the issue if still open), then **step 8** |
 | PR **merged**, `/report` comment present | **step 7a** if the issue is still open; otherwise nothing to do — tell the user in one line and exit |
+| PR **closed without merging** (`state: closed`, `merged_at` empty), and no open or merged PR for the issue | stop and ask. Someone closed it on purpose, or by accident. Do not open a second PR on your own. Offer three options: reopen the PR and continue from its state, open a new PR from the branch, or drop the work. Quote the last PR comment if there is one |
 | issue **cancelled** (closed as `not_planned`) but a branch/PR exists | stop and ask. The work was abandoned after it started, so the open PR is now litter: offer to close the PR (leaving the branch — deleting it is the user's call). Do not merge and do not report. |
 
 Read the PR comments with `mcp__github__pull_request_read(method=get_comments, …)`. The **code-review marker** is the comment whose body contains `<!-- issue-flow:code-review-done -->`, which step 5.5 posts once the review is reconciled (format there). The skill's own review comment (posted by `CODE_REVIEW_SKILL`, usually headed `Code review`) is not the marker: it only says the review ran, not that its findings were handled. Do not compare commit and comment timestamps. When resuming onto an existing branch, `git checkout <branch> && git pull --ff-only origin <branch>` first, and do **not** re-run steps the table says are already done.
+
+If several PRs match the branch (one closed, then a new one opened), the open or merged one decides the row. A closed, unmerged PR matters only when it is the only one.
+
+**Rebuild state on resume.** A resumed run starts with an empty memory. Every value a later step uses that an earlier step "saved" must be rebuilt from git and GitHub. Never carry a value over from an earlier session's messages. Rebuild these before re-entering:
+
+```bash
+N=$ARGUMENTS
+# <SPEC_SHA>: the first spec-author commit on the branch (test(spec) or test(char))
+SPEC_SHA=$(git log --reverse --format=%H -E --grep="^test\((spec|char)\): #$N( |$)" origin/<DEV_BRANCH>..HEAD | head -1)
+# <SPEC_FILES>: every file those commits touched
+git log --format= --name-only -E --grep="^test\((spec|char)\): #$N( |$)" origin/<DEV_BRANCH>..HEAD | sort -u
+```
+
+The `( |$)` after the number keeps `#12` from matching `#120`. If the issue has a spec (or `SPEC_TESTS` drafted one) but `SPEC_SHA` comes out empty, step 3.0 has not run yet. Re-enter there, not at step 3.
+
+- `<PR>`: the open or merged PR from the table above.
+- `<MERGE_SHA>` (steps 7–8.5): the `merge_commit_sha` field from `mcp__github__pull_request_read(method=get, …, pullNumber=<PR>)`. Never use `git rev-parse HEAD` for it. Other PRs may have merged into `DEV_BRANCH` since this one.
+- `<SPEC_DIR>`: step 1 re-reads it from the issue body on every run.
 
 **Clean slate — create the branch:**
 
@@ -432,11 +451,12 @@ Tests are guardrails. **Adding** new tests never needs approval. **Editing or de
 Compute the test diff first (adapt the pathspecs to this project's test layout):
 
 ```bash
-git diff origin/<DEV_BRANCH>... --stat -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
-git diff origin/<DEV_BRANCH>...      -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
+TESTS=(':(glob)**/test_*.py' ':(glob)**/*_test.go' ':(glob)**/*.test.*' ':(glob)**/tests/**' ':(glob)**/__tests__/**' ':(glob)**/conftest.py')
+git diff origin/<DEV_BRANCH>... --stat -- "${TESTS[@]}"
+git diff origin/<DEV_BRANCH>...        -- "${TESTS[@]}"
 ```
 
-With `BDD: on`, add `'<BDD_DIR>/features/**'` to both pathspecs. A changed scenario is a changed test.
+Keep the `:(glob)` prefix on every pattern. Without it, git's `**/` needs at least one leading directory, so the repo-root `conftest.py`, `tests/helpers.py` and `foo_test.go` would silently fall outside the gate. With `BDD: on`, add `':(glob)<BDD_DIR>/features/**'`. A changed scenario is a changed test.
 
 If it contains **only additions** — new test files, or new test cases in existing files — the gate does not engage, **except for the spec-lock rule below**, which is checked regardless. Spec files are additions relative to `DEV_BRANCH`, so the additions-only shortcut would miss them. Otherwise commit normally and go to step 4.
 
@@ -445,6 +465,8 @@ If it contains **only additions** — new test files, or new test cases in exist
 ```bash
 git log --format='%h %s' <SPEC_SHA>..HEAD -- <SPEC_FILES> | grep -vE ' test\((spec|char)\): ' || true
 ```
+
+An empty `<SPEC_SHA>` or `<SPEC_FILES>` makes this command check nothing and print nothing, which looks like a pass. If step 3.0 ran and either is empty, rebuild them as step 2's "Rebuild state on resume" says. If they are still empty, stop and say so. Never treat the check as passed.
 
 Any output means a commit other than the spec author's touched a frozen spec or characterization file. That is a deny-list hit. The same applies to uncommitted changes to those files (`git status --porcelain -- <SPEC_FILES>`).
 
@@ -664,11 +686,12 @@ DEF='^[[:space:]]*- (\[[ xX]\] )?\**(AC|RISK|EDGE|INV)-[0-9]+'
 first_id() { sed -E 's/^[[:space:]]*- (\[[ xX]\] )?\**((AC|RISK|EDGE|INV)-[0-9]+).*/\2/'; }
 # IDs the issue declares, minus the manual ones
 grep -E "$DEF" "$T/issue.md" | grep -v '(manual:' | first_id | sort -u > "$T/declared.txt"
-# IDs the tests claim
-git grep -hoE "spec: .*" -- <test pathspecs from step 3.6> \
+# IDs the tests claim. Same TESTS array as step 3.6 (keep the :(glob) prefixes)
+TESTS=(':(glob)**/test_*.py' ':(glob)**/*_test.go' ':(glob)**/*.test.*' ':(glob)**/tests/**' ':(glob)**/__tests__/**' ':(glob)**/conftest.py')
+git grep -hoE "spec: .*" -- "${TESTS[@]}" \
   | grep -oE "#$N/(AC|RISK|EDGE|INV)-[0-9]+" | sed "s|#$N/||" | sort -u > "$T/tagged.txt"
 # with BDD on: scenario tags count as tests too
-git grep -hoE "@spec-$N-(AC|RISK|EDGE|INV)-[0-9]+" -- '<BDD_DIR>/features/**/*.feature' \
+git grep -hoE "@spec-$N-(AC|RISK|EDGE|INV)-[0-9]+" -- ':(glob)<BDD_DIR>/features/**/*.feature' \
   | sed "s|@spec-$N-||" | sort -u > "$T/scenarios.txt"
 sort -u "$T/tagged.txt" "$T/scenarios.txt" -o "$T/tagged.txt"
 comm -23 "$T/declared.txt" "$T/tagged.txt"   # uncovered: declared but no test
@@ -961,11 +984,7 @@ Otherwise do nothing, and mention the open stories in one line at step 9. Best-e
 
 Otherwise: merging into `DEV_BRANCH` triggers a deploy whose success a green GitHub merge does **not** prove (builds are slow and can fail). Confirm it with the project-local `DEPLOY_VERIFY_SKILL`, run as an **isolated subagent** (deploy-log polling is noisy — keep it out of this flow's context).
 
-Resolve the merge commit SHA first:
-
-```bash
-git rev-parse HEAD   # on DEV_BRANCH, after the step-7 sync — this is the merge commit
-```
+Use this PR's own merge commit, `<MERGE_SHA>`: the `merge_commit_sha` field from `mcp__github__pull_request_read(method=get, …, pullNumber=<PR>)`. Do **not** use `git rev-parse HEAD` on `DEV_BRANCH`. On a resumed run, or after other PRs have landed, HEAD is someone else's merge, and the verdict would describe the wrong change.
 
 Then dispatch the subagent, pointing it at the `DEPLOY_VERIFY_SKILL` for `DEV_BRANCH`:
 
@@ -974,7 +993,7 @@ Agent(
   subagent_type="general-purpose",
   model="haiku",
   description="Verify deploy",
-  prompt="Run the <DEPLOY_VERIFY_SKILL> command for merge SHA <SHA> on the DEV_BRANCH environment. Follow it exactly and return its single compact verdict block. Do not print secrets."
+  prompt="Run the <DEPLOY_VERIFY_SKILL> command for merge SHA <MERGE_SHA> on the DEV_BRANCH environment. Follow it exactly and return its single compact verdict block. Do not print secrets."
 )
 ```
 

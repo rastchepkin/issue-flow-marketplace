@@ -204,6 +204,25 @@ and never live in the marketplace. For a **non-Dokploy** platform, write a proje
 `.claude/commands/verify-deploy.md` instead and point `DEPLOY_VERIFY_SKILL` at it. Otherwise leave
 `DEPLOY_VERIFY: none` and the deploy steps self-skip.
 
+`verify-deploy` runs unattended as a sub-agent, so pre-approve what it calls, or it stalls on a prompt
+nobody answers. Merge these into `.claude/settings.json` (`allow`, then `deny`). The deny entries are the
+Dokploy tools that echo runtime secrets. The command never calls them, and the rules make sure of it:
+
+```json
+"allow": [
+  "Bash(curl -fsSL:*)",
+  "Bash(curl -s -H \"X-Logs-Token:*)",
+  "mcp__dokploy__project-all",
+  "mcp__dokploy__deployment-all",
+  "mcp__dokploy__application-readLogs"
+],
+"deny": [
+  "mcp__dokploy__application-one",
+  "mcp__dokploy__application-saveEnvironment",
+  "mcp__dokploy__domain-byApplicationId"
+]
+```
+
 `/issue-flow:mutation-test` (manual-only mutmut/Stryker) is also shipped; set the `MUTATION_*` keys in
 flow.config to point it at this project's critical modules, or leave the tools `none` to disable it.
 
@@ -281,7 +300,7 @@ that gates production.
    with its own `package.json`. Install:
    ```bash
    cd <BDD_DIR>
-   npm i -D @playwright/test playwright-bdd@^9
+   npm i -D @playwright/test playwright-bdd@^9.1   # 9.1+: AfterStep also runs after a failed step
    npx playwright install chromium
    ```
 2. **Copy the templates** from `templates/bdd/` into `<BDD_DIR>`: `playwright.bdd.config.ts`, `bdd-trace.mjs`,

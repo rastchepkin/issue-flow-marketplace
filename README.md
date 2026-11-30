@@ -158,6 +158,7 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │   ├── github.mcp.json                      → merge the github server into the project's .mcp.json
 │   └── settings.example.json                → merge into the project's .claude/settings.json
 ├── docs/GITHUB-SETUP.md                     ← the GitHub side, by hand: branches, labels, CI, auto-merge, board
+├── scripts/check-permissions.mjs            ← CI check: every command the flow runs is pre-approved, none is denied
 ├── README.md                                ← you are here
 └── APPLY.md                                 ← runbook: the same setup, written for the agent to execute
 ```
@@ -176,6 +177,9 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
    project's stack, installs the GitHub infra, and verifies the wiring.
 3. **To change the flow later**: edit a command in the marketplace repo, push, then run
    `/plugin marketplace update issue-flow-marketplace` in each project.
+   Run `node scripts/check-permissions.mjs` before pushing (CI runs it on every PR). It fails when a
+   command calls a tool or shell command that `templates/settings.example.json` does not pre-approve, or
+   one that a deny rule blocks. An unattended run would stall or fail on exactly those.
 
 See **[docs/GITHUB-SETUP.md](docs/GITHUB-SETUP.md)** if you want to do the GitHub side by hand
 (branches, labels, CI, branch protection + auto-merge, the board), or `APPLY.md` for the same ground
