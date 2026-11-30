@@ -35,7 +35,14 @@ body:
     attributes:
       label: Acceptance criteria
       value: |
-        - [ ] AC-1: following Steps to reproduce now gives Expected behavior
+        - [ ] AC-1: Given <the preconditions of Steps to reproduce>, when <the reproducing action>, then <Expected behavior>
+    validations:
+      required: false
+  - type: textarea
+    id: changes
+    attributes:
+      label: Changes scenarios
+      description: Existing BDD scenarios (features/**/*.feature) that pin the buggy behavior and must change. Delete if none.
     validations:
       required: false
   - type: textarea

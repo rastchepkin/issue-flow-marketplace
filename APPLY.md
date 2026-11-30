@@ -41,6 +41,7 @@ These become `.claude/flow.config.md`. Ask them together, with best-guess defaul
 | `PROD_ACTION_LABEL` | label marking "needs a manual prod step"; blank disables the release gate | `prod:action-required` |
 | `DEPLOY_VERIFY` | whether to poll a deploy after merge | default **`none`** unless the user has a deploy to verify |
 | `USER_LANGUAGE` | language of the commands' user-facing chat | ask; default English |
+| BDD regression? | whether to set up Phase 7.6 (`BDD_*` keys); where the app runs locally, and whether a deployed dev env exists | ask; default `BDD: off` |
 | Spec Kit for large features? | whether to set up Phase 7.5 (`SPECS_DIR`, `EPIC_LABEL`) | ask; default no. Keep the keys at their defaults either way |
 
 ## Phase 2 — Detect the stack's gate commands
@@ -258,6 +259,55 @@ Small tasks and bugs keep going through `/issue-flow:plan-issue`. Install only i
 7. **Config + label:** keep `SPECS_DIR: specs` and `EPIC_LABEL: type:epic` in `.claude/flow.config.md`, and
    create the `type:epic` label (Phase 6.1).
 
+## Phase 7.6 — BDD regression with playwright-bdd (optional; ask the user)
+
+Acceptance criteria are always Given/When/Then. With this phase they also become a **living regression**:
+one Gherkin scenario per AC, written by the isolated spec-test author and frozen, organized by product area,
+and run with [playwright-bdd](https://vitalets.github.io/playwright-bdd/). Every Given/When/Then step of a
+UI scenario attaches a screenshot to the HTML report: the state before, the action, the result. That
+report, plus `bdd-trace.mjs`'s requirement → scenario → result table, is the evidence trail.
+
+| When | What runs | Where the evidence goes |
+|---|---|---|
+| `/work-on-issue` (each PR) | this issue's scenarios + the areas it touches (`BDD_PR_SCOPE`), locally | `BDD_DIR/bdd-reports/pr-<N>-<sha>/` (local), summary in the PR and the report comment |
+| `/push-to-prod` (each release) | the **full** regression against the deployed dev env (`BDD_RELEASE_TARGET`); red blocks the release | zip on a GitHub prerelease `regression-<date>-<sha>` (`BDD_PUBLISH`), linked from the release PR |
+| `/regress` (on demand) | all / an area / an issue / a tag expression, local or dev | local |
+| `/bdd-backfill <area>` | pins existing behavior of an area after your sign-off, through an issue + PR | local + PR |
+
+The regression does **not** run in CI on every merge, by design: it is slow, and the release run is the one
+that gates production.
+
+1. **Pick `BDD_DIR`.** Use the frontend package if it already has Playwright (e.g. `frontend`), else a new `e2e/`
+   with its own `package.json`. Install:
+   ```bash
+   cd <BDD_DIR>
+   npm i -D @playwright/test playwright-bdd@^9
+   npx playwright install chromium
+   ```
+2. **Copy the templates** from `templates/bdd/` into `<BDD_DIR>`: `playwright.bdd.config.ts`, `bdd-trace.mjs`,
+   `features/steps/fixtures.ts`, `features/CONVENTIONS.md`. In the config, set the local URL and the
+   `webServer.command` that starts this app (`npm run dev`, `docker compose up`, …). If the project already has a
+   Playwright config for other e2e tests, keep it. The BDD config is separate (`-c playwright.bdd.config.ts`).
+3. **Gitignore** in `<BDD_DIR>`: `bdd-reports/`, `.features-gen/`, `test-results/`.
+4. **Auth and data.** Most scenarios start with "Given I am signed in as <role>". Add a fixture per role to
+   `fixtures.ts` (storage state, or log in through the UI once per worker), and a way to seed data that each
+   scenario can call. Reuse what the project's existing e2e tests do, if anything (`PLAYWRIGHT_AUTH_HELPER`).
+   Never put credentials in the repo. Reference them by env var name, like `PLAYWRIGHT_CREDS_ENV`.
+5. **Smoke scenario.** Write one scenario for the most important journey (`features/<area>/<x>.feature`,
+   `@area-<area> @backfill`) and run it:
+   ```bash
+   BDD_REPORT_DIR=bdd-reports/smoke npx bddgen -c playwright.bdd.config.ts && \
+   BDD_REPORT_DIR=bdd-reports/smoke npx playwright test -c playwright.bdd.config.ts
+   node bdd-trace.mjs bdd-reports/smoke/report.json
+   ```
+   Open `bdd-reports/smoke/index.html` and check that there is a screenshot under every Given/When/Then step.
+6. **flow.config:** `BDD: on`, plus `BDD_DIR` and the commands. Use `BDD_RELEASE_TARGET: dev` only if
+   `DEPLOY_DEV_BASE_URL` is set and that environment auto-deploys `DEV_BRANCH`. Otherwise use `local`.
+   `BDD_PUBLISH: release-asset` needs `gh` with `contents: write` on the repo. It is free, and the assets stay
+   attached to their prerelease.
+7. **Backfill**, gradually: `/issue-flow:bdd-backfill <area>` for the areas that matter most or change most.
+   New work fills the rest by itself.
+
 ## Phase 8 — Verify the install
 
 1. The four commands are listed and namespaced (`/issue-flow:…`).
@@ -274,7 +324,10 @@ Small tasks and bugs keep going through `/issue-flow:plan-issue`. Install only i
 6. Resumability check: interrupt the dry-run while CI is pending, then re-run
    `/issue-flow:work-on-issue <N>`. It must pick up where it left off (report only, if the PR merged
    meanwhile) rather than creating a second branch or PR.
-7. If Phase 7.5 was done: `/speckit-specify` a tiny two-story feature and check that it did **not** create a
+7. If Phase 7.6 was done: in the dry-run issue, the AC are Given/When/Then, and `/work-on-issue` produced a
+   `test(spec):` commit with a scenario tagged `@spec-<N>-AC-1`. The PR has a `## BDD evidence` section, and
+   `bdd-reports/pr-<N>-*/index.html` shows a screenshot per step. Then `/issue-flow:regress all` runs green.
+8. If Phase 7.5 was done: `/speckit-specify` a tiny two-story feature and check that it did **not** create a
    branch, and that `spec.md` has `AC-n` / `EDGE-n` IDs (the override is active). Then run `/speckit-plan`
    and `/issue-flow:spec-to-issues`. You should get an epic, two sub-issues with `Blocked by` where the spec
    says `Depends on`, and a `docs(spec):` PR into `DEV_BRANCH`. `/issue-flow:work-on-issue <EPIC>` must refuse

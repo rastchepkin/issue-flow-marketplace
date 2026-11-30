@@ -19,11 +19,23 @@ body:
     id: ac
     attributes:
       label: Acceptance criteria
+      description: >-
+        One observable behavior per line, always as Given / When / Then. Each becomes a BDD scenario in the
+        regression (unless marked `(no-bdd: reason)` or `(manual: reason)`).
       value: |
-        - [ ] AC-1:
-        - [ ] AC-2:
+        - [ ] AC-1: Given <state>, when <action>, then <observable outcome>
+        - [ ] AC-2: Given …, when …, then …
     validations:
       required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: Changes scenarios
+      description: >-
+        Existing BDD scenarios (features/**/*.feature) whose behavior this issue changes, one per line:
+        `features/<area>/<file>.feature` — "<Scenario title>" — what changes. Delete if none.
+    validations:
+      required: false
   - type: textarea
     id: spec
     attributes:

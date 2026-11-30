@@ -80,6 +80,28 @@ Three properties hold the flow together:
   instead of a prompt; the merge is handed to GitHub's auto-merge; and in `/batch-work`, an issue that
   does need a decision is parked as an open PR while the batch moves on.
 
+## Given/When/Then all the way down: the BDD regression
+
+Every acceptance criterion is written `Given … when … then …`. With `BDD: on`, each one is also a
+[playwright-bdd](https://vitalets.github.io/playwright-bdd/) scenario in a living regression, organized by
+product area. The scenario is written by the isolated spec-test author before the code exists, and it is
+frozen. The trail runs, with no gaps:
+
+```
+issue #12  AC-4: Given an empty album, when I upload 3 photos, then it shows them in upload order
+   └─ features/albums/upload.feature   @area-albums  @spec-12-AC-4   Scenario: … (Given / When / Then)
+        └─ HTML report: a screenshot under the Given, the When and the Then
+             └─ bdd-trace.mjs: | #12 AC-4 | Uploading photos… | upload.feature:14 | ✅ passed |
+                  ├─ PR / report comment (local run, this issue's areas)
+                  └─ release PR ## Regression + zip on the `regression-<date>-<sha>` prerelease (full run, published)
+```
+
+When an issue changes behavior a scenario pins, it says so under `## Changes scenarios`. The author rewrites
+that scenario, and the scenario keeps the tags of every issue that shaped it. Any other red scenario is a
+regression. The full regression runs once per release, not per merge, and a red run blocks the release.
+`/regress` runs it on demand, and `/bdd-backfill <area>` brings existing features in. Setup:
+[APPLY.md](APPLY.md) Phase 7.6. The templates are in `templates/bdd/`.
+
 ## Large features: Spec Kit for design, issue-flow for delivery
 
 One issue is one PR, which is too small a unit for a feature with several user journeys or real design
@@ -118,6 +140,8 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │   └── commands/                            ← the slash commands, shared verbatim across projects
 │       ├── plan-issue.md        ★ discussion → issue
 │       ├── spec-to-issues.md    ○ Spec Kit feature (specs/NNN-*) → epic + one issue per user story
+│       ├── regress.md           ○ run the BDD regression on demand (all / area / issue / tags)
+│       ├── bdd-backfill.md      ○ pin an existing area's behavior as BDD scenarios, after sign-off
 │       ├── work-on-issue.md     ★ issue → branch → TDD → PR → merge → report
 │       ├── report.md            ★ one final comment on an issue
 │       ├── push-to-prod.md      ★ cut a DEV→PROD release
@@ -128,6 +152,7 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 ├── templates/                               ← copied INTO each target project (NOT part of the plugin)
 │   ├── flow.config.example.md               → becomes the project's .claude/flow.config.md (the only per-project coupling)
 │   ├── CLAUDE.snippet.md                    → merge into the project's CLAUDE.md
+│   ├── bdd/                                 → BDD_DIR: playwright.bdd.config.ts, bdd-trace.mjs, features/{CONVENTIONS.md,steps/fixtures.ts}
 │   ├── speckit/spec-template.md             → .specify/templates/overrides/ (only if the project uses Spec Kit)
 │   ├── github/                              → copy into the project's .github/ (issue + PR templates, ci.example.yml)
 │   ├── github.mcp.json                      → merge the github server into the project's .mcp.json
@@ -163,8 +188,8 @@ session model — the strong (expensive) model is reserved for the work that act
 
 | Model | Commands | Why |
 |---|---|---|
-| **opus** | `work-on-issue` | writes/debugs code, drives the TDD loop, makes design calls — quality here = fewer failed iterations |
-| **sonnet** | `plan-issue`, `spec-to-issues`, `ux-explore`, `push-to-prod`, `report`, `mutation-test` | structured writing, UX reasoning, procedural orchestration with guardrails |
+| **opus** | `work-on-issue`, `bdd-backfill` | writes/debugs code, drives the TDD loop, makes design calls — quality here = fewer failed iterations |
+| **sonnet** | `plan-issue`, `spec-to-issues`, `regress`, `ux-explore`, `push-to-prod`, `report`, `mutation-test` | structured writing, UX reasoning, procedural orchestration with guardrails |
 | **haiku** | `batch-work`, `verify-deploy` | thin orchestrator / mechanical poll-and-compare — the heavy lifting lives in the sub-agents they spawn |
 
 Sub-agents get their model from the spawn, not the command frontmatter, so those are set explicitly:

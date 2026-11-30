@@ -26,6 +26,8 @@
   ID rules: IDs are unique within the feature, never renumbered once issued, and new ones go at the end.
   Scope every EDGE/RISK/INV item to the story(ies) that can violate it: `(US1)` or `(US1, US3)`.
   Something that cannot be checked by an automated test gets `(manual: <reason>)`; it stays listed, untested.
+  With the BDD regression on, every AC also becomes a Gherkin scenario with a screenshot per step. Write each
+  one as a single Given / When / Then. An AC that neither the UI nor the API can observe gets `(no-bdd: <reason>)`.
 -->
 
 ## User Scenarios & Testing *(mandatory)*

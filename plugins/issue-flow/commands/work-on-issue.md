@@ -33,6 +33,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - test-change judge → `TEST_JUDGE`, `TEST_JUDGE_MODEL`, `TEST_PROTECTED_PATHS` (step 3.6)
 - spec-driven tests → `SPEC_TESTS` (`on` | `confirm` | `existing` | `off`), `SPEC_AUTHOR_MODEL` (steps 3.0, 3.9), `SPEC_MUTATION` (step 3.8, which also needs the `MUTATION_*` keys)
 - backlog label → `BACKLOG_LABEL` (step 1.5)
+- BDD regression → `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CMD`, `BDD_REPORT_DIR`, `BDD_PR_SCOPE` (steps 3.0, 3.5, 3.6, 3.9). With `BDD: on`, read `<BDD_DIR>/features/CONVENTIONS.md` too: the spec-test author follows it
 - Spec Kit epics → `EPIC_LABEL` (default `type:epic`; steps 1 and 8.2)
 - manual prod steps label → `PROD_ACTION_LABEL` (step 3.7; blank disables it)
 - merge strategy → `AUTO_MERGE` (step 6)
@@ -205,7 +206,7 @@ The issue (body + all comments, verbatim):
 1. Decide if a spec applies. It does NOT apply to docs-only, config-only, or pure refactors with no behavior change. Then return {"applicable":false,"why":"…"} and stop.
 2. Read the code the issue touches, AND its callers and the tests that cover it. In an existing codebase the main risk is breaking adjacent behavior, and only the code shows you where that is.
 3. Write:
-   - AC: number the issue's existing acceptance criteria `AC-1…` in their current order. Keep the wording. Only fix a criterion that cannot be observed from outside, and say that you did. If the issue has no AC, derive them from the issue text only. Never add scope.
+   - AC: number the issue's existing acceptance criteria `AC-1…` in their current order, each written as `Given <state>, when <action>, then <observable outcome>`. Keep the meaning and as much of the wording as fits. Restating a criterion in Given/When/Then form is expected, so list it under reworded_ac with why "Given/When/Then form". Only change the meaning of a criterion that cannot be observed from outside, and say that you did. If the issue has no AC, derive them from the issue text only. Never add scope. <with BDD on:> An AC that neither the UI nor the HTTP API can observe gets `(no-bdd: <reason>)`.
    - RISK-n [high|medium|low]: how this change could ship broken or be abused. Wrong permission, race, partial failure, data loss, and especially regressions of the existing behavior you found in step 2 (name the caller/behavior).
    - EDGE-n: exact boundaries (empty/one/max, == at a limit, duplicates, unicode, timezone, concurrent, retry).
    - INV-n: rules that must hold for every input or sequence.
@@ -213,12 +214,14 @@ The issue (body + all comments, verbatim):
    - Mark anything not automatable `(manual: <reason>)`.
    Keep it proportional. A small task gets 2–4 items in total.
 4. If the issue is too ambiguous to state an AC, do not guess. Put the question under "unclear".
+5. <with BDD on:> Search <BDD_DIR>/features/**/*.feature for scenarios that pin behavior this issue changes or removes. List each one as `features/<area>/<file>.feature — "<Scenario title>" — <what changes>`.
 
 Return exactly one JSON object, nothing else:
 {"applicable":true,
  "ac":["AC-1: …", …],
  "spec_markdown":"Risks\n- RISK-1 [high]: …\nEdge cases\n- EDGE-1: …\nInvariants\n- INV-1: …\nInterface (what tests may rely on)\n- `…` (existing)",
  "reworded_ac":[{"id":"AC-2","was":"…","now":"…","why":"…"}],
+ "changes_scenarios":["features/<area>/<file>.feature — \"<title>\" — <what changes>"],
  "unclear":[{"question":"<either/or question>"}]}
 ```
 
@@ -226,7 +229,7 @@ Act on it:
 
 - `applicable: false` → plain TDD loop (step 3). Record `Spec not applicable: <why>` for the PR body.
 - `unclear` is non-empty → AC-ambiguity fork (Mode). Ask the user, then re-run the writer with the answer added to the issue.
-- Otherwise **write it to the issue**. Prefix the existing AC lines with their IDs in place, and append `## Verification spec` with `spec_markdown` plus a first line `_Auto-drafted by an isolated sub-agent in /work-on-issue; not reviewed by a human._`. Use `mcp__github__issue_write(method=update, …)` and leave every other part of the body exactly as it was. Re-read the issue, which is now the spec the author works from.
+- Otherwise **write it to the issue**. Replace the AC lines with the numbered Given/When/Then ones, add `## Changes scenarios` when `changes_scenarios` is non-empty, and append `## Verification spec` with `spec_markdown` plus a first line `_Auto-drafted by an isolated sub-agent in /work-on-issue; not reviewed by a human._`. Use `mcp__github__issue_write(method=update, …)` and leave every other part of the body exactly as it was. Re-read the issue, which is now the spec the author works from.
 - `SPEC_TESTS: on` → tell the user one line in `USER_LANGUAGE` (`Спецификации в задаче не было — составил черновик (<k> пунктов), записал в #N, продолжаю. Поправить можно в issue.`). List any `reworded_ac`, and continue to the author below.
 - `SPEC_TESTS: confirm` → show the spec in plain words (the step-0.3 "ЧТО МОЖЕТ СЛОМАТЬСЯ И ЧТО ПРОВЕРИМ" shape from `/plan-issue`) plus `reworded_ac`, and wait. On edits, update the issue and re-show. On "ок", remove the "not reviewed" line and continue.
 
@@ -258,6 +261,13 @@ The issue (body + all comments, verbatim):
 <only when step 1 found a SPEC_DIR:>
 Design docs (read-only, approved before this issue was created): <SPEC_DIR>/spec.md, plan.md, data-model.md, contracts/. Treat `contracts/` and `data-model.md` as the authoritative interface: field names, request/response shapes, error codes. This issue is ONE user story of that spec. Test only the IDs this issue declares. Other stories have their own issues, and their IDs are not yours.
 
+<only when BDD is on:>
+BDD regression. Read <BDD_DIR>/features/CONVENTIONS.md first and follow it. Each AC is written Given/When/Then. Every AC not marked `(manual: …)` or `(no-bdd: …)` gets ONE Gherkin scenario, tagged `@spec-<N>-AC-<k>`, in the feature file of its product area (an existing `features/<area>/<capability>.feature`, or a new one with an `@area-<area>` tag on the Feature line). Its steps say what the AC says. Scenarios that cover an AC ARE that AC's spec test. Add a unit test only when the AC has logic worth pinning below the UI. RISK/EDGE/INV stay unit/integration tests, unless the item is itself a user-visible flow.
+- Drive the UI the way a user does, or use `@api` + `request` when the behavior has no UI. Reuse step definitions in features/steps/ first. New steps go into the area's steps file and import Given/When/Then from features/steps/fixtures.ts, which attaches a screenshot to every step.
+- Locators: role, label or visible text first. If you need a `data-testid` that does not exist yet, use it anyway and list it under `testids`. The implementer will add exactly those.
+- The issue's `## Changes scenarios`: rewrite exactly those scenarios to the new behavior, keep their existing tags, add this issue's tag, and list them under `changed_scenarios`. Touch no other existing scenario.
+- Red check: `cd <BDD_DIR> && <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "@spec-<N>-"`. Each new or changed scenario must fail for the right reason: a missing element or a wrong outcome, not an undefined step or a syntax error.
+
 Rules:
 1. Cover every ID in the issue: AC-*, RISK-*, EDGE-*, INV-*, except items marked `(manual: …)`.
    - AC-*: the observable behavior the criterion states.
@@ -274,7 +284,7 @@ Rules:
    - not acceptable: syntax errors, broken fixtures, wrong import paths for code that already exists, a typo'd existing API. Fix those.
    A test that already PASSES means the behavior already exists or the test is vacuous. Decide which. If vacuous, rewrite it. If the behavior exists (common for RISK/INV that the old code already guards), keep it as a regression guard and list it under `already_green`.
 7. If an ID is too vague to test, do not invent a meaning. List it under `unclear` with the question that would resolve it.
-8. Commit only your test files, with the subject `test(spec): #<N> <short summary>`. Do not push.
+8. Commit only your test files (with BDD on, that includes the .feature files and step definitions), with the subject `test(spec): #<N> <short summary>`. Do not push.
 9. UNTESTABLE. Existing code sometimes gives a test nothing to hold on to: `now()` called inline, a hard-coded HTTP client, a global singleton, logic buried in a handler with DB and network calls, work done at import time. For such an ID:
    a. First try a HIGHER level: drive the public entry point (HTTP endpoint, CLI, page, public service function) with the project's existing integration/e2e fixtures. A slower honest test beats a fast fake one. If that works, write it there and the ID is covered.
    b. Only if no level works, list the ID under `untestable` and write no test for it:
@@ -289,13 +299,18 @@ Return exactly one JSON object as your final message, nothing else:
  "tests":[{"id":"AC-1","test":"<file>::<name>","red_reason":"<assertion | missing new symbol `X`>"}],
  "already_green":[{"id":"RISK-2","test":"<file>::<name>","why":"<behavior already exists>"}],
  "unclear":[{"id":"EDGE-3","question":"<either/or question>"}],
- "untestable":[{"id":"EDGE-1","blocker":"<file:line — what>","seam":"<minimal change + exact signature>","size":"small|large","higher_level":"<why not>"}]}
+ "untestable":[{"id":"EDGE-1","blocker":"<file:line — what>","seam":"<minimal change + exact signature>","size":"small|large","higher_level":"<why not>"}],
+ "scenarios":[{"id":"AC-1","feature":"features/<area>/<file>.feature","scenario":"<title>"}],
+ "changed_scenarios":[{"feature":"…","scenario":"…","was":"<old behavior, plain words>","now":"<new behavior>"}],
+ "testids":[{"testid":"<name>","element":"<what it marks, where>"}]}
 ```
+(`scenarios`, `changed_scenarios` and `testids` only with BDD on.)
 
 **Act on the result.**
 
 - `unclear` is non-empty → that is an AC-ambiguity fork (Mode). Stop and ask the user, one either/or question per ID, with your recommendation. Once they answer, update the issue body with the answer and re-run the author for those IDs only.
-- Otherwise check it yourself: the commit exists and touches only test files, and `TEST_CMD` on those files fails, and only in the tests it listed as red. Save the commit as `<SPEC_SHA>` and the file list as `<SPEC_FILES>`. From here on these files are **frozen** (steps 3 and 3.6).
+- Otherwise check it yourself: the commit exists and touches only test files, and `TEST_CMD` on those files fails, and only in the tests it listed as red. With BDD on, also run the red check above and confirm that the new and changed scenarios fail, and only those. Save the commit as `<SPEC_SHA>` and the file list as `<SPEC_FILES>`. From here on these files are **frozen** (steps 3 and 3.6). With BDD on, that includes the `.feature` files and step definitions the author touched.
+- `testids` is non-empty → those `data-testid` attributes are part of your implementation. Add exactly those names, on exactly those elements.
 - `untestable` is non-empty → step 3.0c before the TDD loop. Any `large` item makes it a stop (see 3.0c).
 - Tell the user one line: `Спецификационные тесты: <k> тестов на <m> требований, заморожены (<SPEC_SHA short>).` (in `USER_LANGUAGE`), plus `Нетестируемо в текущем коде: <ids> — делаю шов (3.0c).` when it applies.
 
@@ -380,6 +395,33 @@ Skip this step entirely if `E2E_PATH` is `none`. Otherwise, after green unit-TDD
 
 **If applicable:** the test must exercise the real stack end to end — real routing, real storage, no mocks of the layer under test — live under `E2E_PATH`, and be green before the PR. Run the e2e suite, then the full `TEST_CMD` again to be safe. Commit as a separate `test:` commit (or together with the `feat:` commit — your call, but e2e must be present in the PR diff).
 
+With `BDD: on`, the BDD scenarios are this issue's end-to-end tests. They were written at step 3.0. Run them in step 3.5b, and do not write separate e2e tests for the same ACs.
+
+#### 3.5b. Local BDD run — the evidence (only with `BDD: on`)
+
+Run the regression locally, with the app started by the config's `webServer`, so there is no `BDD_BASE_URL`. This run is the PR's evidence: every Given/When/Then step of every UI scenario leaves a screenshot in the HTML report.
+
+**Scope** (`BDD_PR_SCOPE`):
+
+- `affected` (default): this issue's scenarios, plus every scenario in the areas it touches. The areas are the `@area-*` tags of every `.feature` file changed on this branch, plus the areas whose step definitions or screens the source diff touches. Grep expression: `@spec-<N>-|@area-<a1>|@area-<a2>…`.
+- `full`: everything (no `--grep`).
+
+```bash
+cd <BDD_DIR>
+RUN=pr-<N>-$(git rev-parse --short HEAD)
+export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
+<BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "<expression>"      # omit --grep for full
+node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
+  --evidence "$BDD_REPORT_DIR/index.html (local)" > $BDD_REPORT_DIR/trace.md
+```
+
+- **All green** → keep `$RUN` and `trace.md` for the PR body (step 5).
+- **A scenario of this issue is red** → the implementation is not done. Fix the code, never the scenario (step 3, rule 3).
+- **Any other scenario is red** → a regression this branch caused, unless the scenario is listed in `## Changes scenarios`, in which case the author already rewrote it. Fix the code. If the red scenario pins behavior that this issue really must change, and the issue does not say so, that is an AC/spec ambiguity fork (Mode): ask whether to add it to `## Changes scenarios`. If yes, update the issue, and the **author** rewrites the scenario.
+- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`) → pre-existing. Do not fix it here. Note it in the PR body, and continue.
+
+The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-regression evidence is produced at `/push-to-prod`.
+
 ### 3.6. Gate on existing test changes — deny-list, then judge
 
 Tests are guardrails. **Adding** new tests never needs approval. **Editing or deleting an existing** test does, because it can silently remove coverage — but requiring a human for every such edit turns the gate into a rubber stamp at any real throughput. So the gate is two layers: a cheap deterministic **deny-list** that always escalates, and an isolated **judge sub-agent** for everything else.
@@ -390,6 +432,8 @@ Compute the test diff first (adapt the pathspecs to this project's test layout):
 git diff <DEV_BRANCH>... --stat -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
 git diff <DEV_BRANCH>...      -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
 ```
+
+With `BDD: on`, add `'<BDD_DIR>/features/**'` to both pathspecs. A changed scenario is a changed test.
 
 If it contains **only additions** — new test files, or new test cases in existing files — the gate does not engage, **except for the spec-lock rule below**, which is checked regardless. Spec files are additions relative to `DEV_BRANCH`, so the additions-only shortcut would miss them. Otherwise commit normally and go to step 4.
 
@@ -407,7 +451,7 @@ These are cheap to detect and too expensive to get wrong, so they **never** depe
 
 - an **entire test file deleted**;
 - `skip` / `xfail` / `.skip` / `.only` / `t.Skip` added to a test that was previously passing;
-- a changed test file that lies **outside the modules this issue's source diff touches** — including shared fixtures, `conftest.py`, and test helpers. A test being edited far from the code being changed is the classic silent-coverage-loss shape;
+- a changed test file that lies **outside the modules this issue's source diff touches** — including shared fixtures, `conftest.py`, and test helpers. A test being edited far from the code being changed is the classic silent-coverage-loss shape. **Exception:** a scenario listed in the issue's `## Changes scenarios`, changed in a `test(spec):` commit. That change is declared by the issue and made by the author, so it goes to the judge, not to the deny-list. Any other change to an existing scenario, or to an existing step definition, is a hit;
 - any changed test matching `TEST_PROTECTED_PATHS` from `.claude/flow.config.md` (auth, permissions, billing, migrations — whatever this project declares untouchable);
 - the **spec-lock** check above produced output: a frozen spec test was changed by anyone other than the spec author. The only fix is to revert that change. If the test really is wrong, the spec has to change on the issue, which is a user decision.
 
@@ -615,10 +659,18 @@ grep -E '\b(AC|RISK|EDGE|INV)-[0-9]+' issue.md | grep -v '(manual:' \
 # IDs the tests claim
 git grep -hoE "spec: .*" -- <test pathspecs from step 3.6> \
   | grep -oE "#$N/(AC|RISK|EDGE|INV)-[0-9]+" | sed "s|#$N/||" | sort -u > tagged.txt
+# with BDD on: scenario tags count as tests too
+git grep -hoE "@spec-$N-(AC|RISK|EDGE|INV)-[0-9]+" -- '<BDD_DIR>/features/**/*.feature' \
+  | sed "s|@spec-$N-||" | sort -u > scenarios.txt
+sort -u tagged.txt scenarios.txt -o tagged.txt
 comm -23 declared.txt tagged.txt   # uncovered: declared but no test
 comm -13 declared.txt tagged.txt   # orphans: a tag for an ID the issue does not declare
+# with BDD on: every AC needs a scenario, not just a unit test
+grep -E '\bAC-[0-9]+' issue.md | grep -vE '\((manual|no-bdd):' | grep -oE '\bAC-[0-9]+' | sort -u > ac.txt
+comm -23 ac.txt scenarios.txt      # ACs without a scenario
 ```
 
+- **ACs without a scenario** (BDD on) → treat them like uncovered IDs: back to the author.
 - **Uncovered** IDs → re-dispatch the step-3.0 author for exactly those IDs (with the same isolation, but it may now read the code). Then repeat this check. If an ID still has no test, stop and ask.
 - **Orphans** → a test claims a requirement that does not exist. Ask the author to re-tag it or remove the tag. Do not edit it yourself.
 - Both empty → build the matrix for the PR body (step 5). For each ID: its tests (`git grep -n "#$N/<ID>"`) and their status from the last `TEST_CMD` run. Every tagged test must be green, and manual IDs are listed as `manual: <reason>`.
@@ -678,6 +730,13 @@ Seams (step 3.0c, omit if none): `<area>` — blocker <file:line>; pinned first 
 Mutation (changed lines): <score_before> → <score_after>; equivalent: <n>. <or "Mutation hardening skipped: <reason>" / "not configured">
 Spec gaps (behavior no requirement covers): <list from step 3.8, or "none">
 
+## BDD evidence
+<only with BDD: on; omit otherwise>
+Local run `<RUN>` (scope: affected — `<grep expression>` | full): <passed>/<total> scenarios green. Report with a screenshot per Given/When/Then step: `<BDD_DIR>/<BDD_REPORT_DIR>/<RUN>/index.html` (local; published evidence comes from the release run at `/push-to-prod`).
+<the "Requirement → scenario → result" table from trace.md, rows for #<N> only>
+Changed scenarios (from `## Changes scenarios`): `<feature>` — "<scenario>" — was <…>, now <…>. <or "none">
+Pre-existing red on <DEV_BRANCH> (not caused here): <list, or "none">
+
 ## Prod steps
 <only if step 3.7 recorded anything; omit otherwise>
 Manual steps are tracked in the issue's `## Prod checklist`; `/push-to-prod` gates the release on them.
@@ -689,6 +748,7 @@ Manual steps are tracked in the issue's `## Prod checklist`; `/push-to-prod` gat
 - [x] Spec tests written by an isolated author, untouched by the implementer, every spec ID traced OR no spec on this issue
 - [x] All configured gates green (tests, lint, format, typecheck, e2e)
 - [x] E2E test added/updated OR noted "E2E not applicable: <reason>"
+- [x] BDD: every AC has a green scenario tagged `@spec-<N>-AC-<k>` OR BDD off / AC marked `no-bdd`
 - [x] Existing-test changes judged and recorded OR existing tests not touched
 - [ ] docs/README updated if needed
 ```
@@ -892,6 +952,7 @@ If the run instead ended at step 6a's hand-off (PR armed for auto-merge, CI stil
 - Never pass the implementer's reasoning to the test judge — it must judge from the issue and the diffs alone.
 - Never pass your approach, plan, or file list to the spec writer or the spec-test author (steps 3.0a, 3.0b, 3.8, 3.9). They work from the issue alone.
 - Never write or edit the verification spec yourself. If it is missing, the 3.0a writer drafts it. If it is wrong, the user fixes it on the issue.
+- Never edit a `.feature` file or a BDD step definition yourself. Scenarios are spec tests. A red scenario means fix the code, and a scenario that must change goes through the issue's `## Changes scenarios` and the author.
 - Never edit, delete, skip, or move a frozen spec-test or characterization file, and never author a `test(spec):` or `test(char):` commit yourself. Those subjects are reserved for the spec author, and the spec-lock check trusts them.
 - Never do a seam refactor (step 3.0c) before its characterization tests are committed and green, and never make it bigger than the `seam` the author named.
 - Do not create files in `.claude/plans/`, `notes/` (for an active task), or `*-plan.md` at the repo root.

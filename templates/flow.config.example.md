@@ -108,6 +108,26 @@
 - SPEC_MUTATION: on          <!-- step 3.8: mutation over changed lines, and the AUTHOR adds tests that kill
                                   survivors. Self-skips while the MUTATION_* tools below are `none`. Slow, never blocking. -->
 
+## BDD regression (optional; playwright-bdd — /work-on-issue 3.0/3.5/3.9, /push-to-prod 3.5, /regress, /bdd-backfill)
+<!-- Every acceptance criterion is written Given/When/Then (always, BDD on or off). With BDD: on, each AC also becomes a
+     Gherkin scenario in BDD_DIR/features/<area>/*.feature, tagged @spec-<issue>-AC-<n>, written by the isolated spec-test
+     author and frozen. The .feature files are the platform's living regression. Every Given/When/Then step of a UI
+     scenario attaches a screenshot to the HTML report, so the report shows "was / did / became" per requirement.
+       PR (/work-on-issue)   runs locally: this issue's scenarios + the areas it touches (BDD_PR_SCOPE), report stays local
+       release (/push-to-prod) full regression against BDD_RELEASE_TARGET before merging to PROD_BRANCH; red blocks the
+                             release; the report is published per BDD_PUBLISH
+       on demand (/regress)  any subset, locally
+     Setup: APPLY.md Phase 7.6. Conventions the agents follow: BDD_DIR/features/CONVENTIONS.md. -->
+- BDD: off                   <!-- on | off -->
+- BDD_DIR: e2e               <!-- dir holding playwright.bdd.config.ts, features/, bdd-trace.mjs -->
+- BDD_GEN_CMD: npx bddgen -c playwright.bdd.config.ts
+- BDD_TEST_CMD: npx playwright test -c playwright.bdd.config.ts
+- BDD_REPORT_DIR: bdd-reports   <!-- relative to BDD_DIR, gitignored; each run writes <BDD_REPORT_DIR>/<run-id>/ -->
+- BDD_PR_SCOPE: affected     <!-- affected = this issue's scenarios + every scenario in the areas it touches; full = everything -->
+- BDD_RELEASE_TARGET: dev    <!-- dev = the deployed DEV_BRANCH at DEPLOY_DEV_BASE_URL (what is about to ship); local = app started locally from DEV_BRANCH -->
+- BDD_PUBLISH: release-asset <!-- release-asset = zip the release run's report onto a GitHub *prerelease* `regression-<date>-<sha7>` (free, permanent,
+                                  tied to the shipped commit); none = keep it local only -->
+
 ## Spec Kit (optional; /issue-flow:spec-to-issues, and epic handling in /work-on-issue and /batch-work)
 <!-- For features too big for one issue: design them with GitHub Spec Kit (/speckit-specify → /speckit-clarify →
      /speckit-plan), then /issue-flow:spec-to-issues turns specs/NNN-*/ into an epic issue plus one sub-issue per

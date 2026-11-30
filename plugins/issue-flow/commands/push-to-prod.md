@@ -17,6 +17,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - CI check to wait on → `CI_CHECK_NAME`
 - merge strategy → `AUTO_MERGE` (step 4)
 - manual prod steps label → `PROD_ACTION_LABEL` (step 2.5; default `prod:action-required`, blank disables the gate)
+- BDD regression → `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CMD`, `BDD_REPORT_DIR`, `BDD_RELEASE_TARGET`, `BDD_PUBLISH` (steps 3.5 and 6.5), plus `DEPLOY_DEV_BASE_URL` when the target is `dev`
 - deploy verification → run step 5.5 only if `DEPLOY_VERIFY` is not `none`, dispatching `DEPLOY_VERIFY_SKILL`
 - user-facing chat language → `USER_LANGUAGE`
 
@@ -32,6 +33,7 @@ Autonomous, same spirit as `/work-on-issue`. Stop and ask only at a real fork:
 - more than one open `develop → main` PR (unusual state, likely a stale draft);
 - **the release carries manual prod steps that are not done yet** (step 2.5) — this is a planned stop, not an error: the user does them, confirms, and the release continues;
 - release-PR CI is red — fixes belong in a normal feature PR into `develop`, not direct edits on the release branch;
+- **the full BDD regression is red** (step 3.5) — the same rule: the fix is a feature PR into `develop`, then re-run;
 - merge fails due to a conflict with `main` (a product decision when it happens).
 
 ## Steps
@@ -156,6 +158,46 @@ Promote `develop` to `main`.
 ```
 
 Write the list for humans — these issues are **already closed** (each was closed by its own feature PR merging into `develop`), so do **not** use `Closes #N` here: it would be a no-op that reads as if the release closed them. Save the PR number as `<PR>`.
+
+### 3.5. Full BDD regression — the release gate and its evidence (only with `BDD: on`)
+
+Feature PRs only ran their own areas, locally. Before `DEV_BRANCH` reaches production, the **whole** living regression runs once, against what is about to ship. A red scenario blocks the release. The green report, with a screenshot of every Given/When/Then step, is the evidence for every requirement in it.
+
+**Reuse first (resumability).** The run id is `release-<sha7 of origin/DEV_BRANCH>`. If `<BDD_DIR>/<BDD_REPORT_DIR>/<run-id>/trace.md` exists and its summary shows 0 failed and 0 not run, the run for this exact commit already passed. Reuse it and skip to the PR-body update below.
+
+**Target** (`BDD_RELEASE_TARGET`):
+
+- `dev` (default): the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`, which is literally what will be promoted. First make sure it runs `origin/<DEV_BRANCH>`'s head. If `DEPLOY_VERIFY` is configured, dispatch the `DEPLOY_VERIFY_SKILL` sub-agent (as in step 5.5, for the DEV environment and SHA `git rev-parse origin/<DEV_BRANCH>`). If it reports a different SHA, stop: the dev deploy is behind, and testing it would test the wrong code. Without `DEPLOY_VERIFY`, say in one line that the deployed SHA could not be checked, and continue.
+- `local`: a clean worktree of `origin/<DEV_BRANCH>` (`git worktree add ../release-check origin/<DEV_BRANCH>`), with the app started by the config's `webServer`. Remove the worktree afterwards.
+
+```bash
+cd <BDD_DIR>                                   # in the worktree for `local`
+RUN=release-$(git rev-parse --short origin/<DEV_BRANCH>)
+export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
+export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>      # `dev` only; leave unset for `local`
+<BDD_GEN_CMD> && <BDD_TEST_CMD>                # no --grep: everything
+node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Release regression — $RUN" \
+  --evidence "index.html in this run's zip (the release asset) or locally in $BDD_REPORT_DIR/" > $BDD_REPORT_DIR/trace.md
+```
+
+For `local`, copy the run's directory back to `<BDD_DIR>/<BDD_REPORT_DIR>/` in the main checkout before removing the worktree, so step 6.5 and later re-runs find it.
+
+**Red → stop, and do not merge.** Tell the user in `USER_LANGUAGE`, one line per failing scenario: the scenario, its feature file, the `@spec-<N>-<ID>` tags (so you can tell which issue's requirement broke; `@backfill` = older behavior pinned before the regression existed), the failing step, and the screenshot's place in the report. Recommend the fix route: a `[bug]` issue via `/issue-flow:plan-issue` for each distinct cause, worked into `DEV_BRANCH`, then re-run `/push-to-prod`. If the user explicitly decides to ship anyway, record that in the release PR body under `## Regression` ("shipped with N known failures: … — accepted by the user") and continue. Never skip a failure silently.
+
+**Green, or accepted → write the result into the release PR body**, in a `## Regression` section placed after `## Ships`. Keep the section on re-runs, and replace its content:
+
+```markdown
+## Regression
+Full BDD regression on <dev env | local build> at `<sha7>`: <passed>/<total> scenarios green.
+Evidence: <link added at step 6.5 | local only (BDD_PUBLISH: none)>
+
+| Shipped issue | Requirements with a scenario | Result |
+|---|---|---|
+| #A | AC-1, AC-2, AC-3 | ✅ |
+| #B | AC-1 | ✅ |
+```
+
+Build the table from `trace.md`: for every issue in `<ISSUES>`, its `@spec-<N>-*` rows. A shipped issue that has ACs but **no** scenario in the run gets `⚠ no scenario`, and is mentioned in the wrap-up. It was either worked with BDD off, or its ACs are all `no-bdd`.
 
 ### 4. Green CI
 
@@ -292,6 +334,26 @@ So this step is just a check that the record is readable:
 
 **Manual prod steps (skip if `<PROD_STEPS>` is empty).** The deploy is what the **After deploy** items were waiting for — list them in the step-7 wrap-up as the user's next action. Then clear `PROD_ACTION_LABEL` from every issue whose `## Prod checklist` is now fully checked (`mcp__github__issue_write(method=update, labels=[<current labels minus PROD_ACTION_LABEL>])`). An issue that still has an unchecked **After deploy** item **keeps** the label — that is what lets the next `/push-to-prod` (step 2.5's safety net) remind about it if it is never confirmed. If the user confirms the After items later in the same session, tick them in the release PR and the issue, and clear the label then.
 
+### 6.5. Publish the regression evidence (only with `BDD: on` and `BDD_PUBLISH: release-asset`)
+
+The release run's report stays reachable for as long as the repo exists, with no extra infrastructure. It is attached to a GitHub **prerelease** that marks the shipped merge commit. It is a prerelease named `regression-…`, not a version: version tags stay the user's decision (see below).
+
+```bash
+cd <BDD_DIR>/<BDD_REPORT_DIR>
+TAG=regression-$(date +%Y%m%d)-<sha7 of the PROD_BRANCH merge commit>
+gh release view "$TAG" >/dev/null 2>&1 && echo "already published"     # resumability: then only fix the links below
+zip -qr "$TAG.zip" "<run-id>"      # index.html (screenshots embedded), report.json, trace.md
+gh release create "$TAG" --prerelease --target <PROD_BRANCH merge commit SHA> \
+  --title "Regression evidence — release <YYYY-MM-DD>" --notes-file "<run-id>/trace.md"
+gh release upload "$TAG" "$TAG.zip"
+```
+
+(`gh` here is a scoped exception like arming auto-merge: the GitHub MCP server cannot create releases or upload assets. Without `zip`, on Windows, use `powershell Compress-Archive`.) If the zip exceeds 2 GB, the per-asset limit, upload `index.html` and `trace.md` separately instead.
+
+Then put the release URL into the merged release PR's `## Regression` section (`Evidence: <url> — download the zip, open index.html`) with `mcp__github__update_pull_request`. Delete the local zip. A failure here never undoes the release: say so in the wrap-up, and the evidence stays local.
+
+### 6.6. Version tag (only when the user asks)
+
 If the user wants a tagged, browsable release on top of that, `gh release create <tag> --generate-notes --target <PROD_BRANCH>` does it — **only when they ask**. Do not tag on your own: version naming is a product decision.
 
 ### 7. Wrap-up
@@ -301,6 +363,7 @@ Return to the user in one message:
 - URL of the merged release PR;
 - the `<ISSUES>` set as `Shipped: #A, #B, …` (or `none if the list came up empty` — say so plainly, it means the release note is incomplete);
 - the deploy verdict from step 5.5 (one line: live in production, or the deploy issue to look at) — omit this line if `DEPLOY_VERIFY` is `none`;
+- with `BDD: on`: the regression result (`<passed>/<total>`), the evidence link from step 6.5 or the local report path, and any shipped issue marked `⚠ no scenario`;
 - **if `<PROD_STEPS>` has After-deploy items:** `Теперь сделай после деплоя:` + the list (`#N — <item>`), and ask to say «сделал» when done — the labels stay on those issues until then;
 - one-line note that `PROD_BRANCH` and `DEV_BRANCH` are synced locally.
 
@@ -314,7 +377,8 @@ Return to the user in one message:
 - Do not skip waiting for green CI before merge.
 - Never merge, or arm auto-merge on, a release PR while its `## Before deploy` section has an unchecked item — and never tick an item the user did not confirm.
 - Never write a secret **value** into a PR or issue — only the variable's name and where to set it.
-- Do not use `gh` CLI for PR operations — only `mcp__github__*`.
+- Do not use `gh` CLI for PR operations — only `mcp__github__*`. The `gh release` calls of step 6.5 are a scoped exception (MCP cannot create releases or upload assets).
+- Never merge, or arm auto-merge on, a release PR while the step-3.5 regression is red, unless the user explicitly accepted the named failures, and that acceptance is recorded in `## Regression`.
 - Do not create local plan files. The release lives in the PR body.
 - Do not put `Closes #N` in a release PR body — those issues are already closed, and the line would read as if the release closed them.
-- Do not tag or publish a GitHub Release unless the user asks — the version number is theirs to choose.
+- Do not tag or publish a versioned GitHub Release unless the user asks — the version number is theirs to choose. The `regression-…` evidence prerelease of step 6.5 is not a version. `BDD_PUBLISH: release-asset` in the config is the user's standing request for it.

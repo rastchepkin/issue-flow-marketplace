@@ -27,6 +27,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - backlog label → `BACKLOG_LABEL` (default `status:backlog`; blank disables the backlog marking entirely)
 - manual prod steps label → `PROD_ACTION_LABEL` (default `prod:action-required`; blank disables the prod checklist)
 - spec-driven tests → `SPEC_TESTS` (default `on`; any value but `off` → write the spec here; `off` → plain AC with no IDs and no `## Verification spec`). A spec signed off here is stronger than the one `/work-on-issue` 3.0a drafts unattended for issues that lack it, so write it here whenever it applies.
+- BDD regression → `BDD` (`on` | `off`), `BDD_DIR` (where `features/` lives; step 4's `## Changes scenarios`)
 - user-facing chat language → `USER_LANGUAGE`
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
@@ -68,9 +69,13 @@ Goal: let a non-engineer (a manager) shape and approve the change before it beco
 UX (если был /ux-explore)
 <1–2 строки: какой элемент/экран/флоу выбрали; иначе строку опускаем>
 
-КРИТЕРИИ ПРИЁМКИ (AC)
-- [ ] AC-1: <измеримый критерий 1>
-- [ ] AC-2: <измеримый критерий 2>
+КРИТЕРИИ ПРИЁМКИ (AC) — каждый как «было → сделали → стало»
+- [ ] AC-1: Дано <исходное состояние>, когда <действие пользователя>, тогда <что он видит / что получилось>
+- [ ] AC-2: Дано …, когда …, тогда …
+(если BDD включён: по каждому AC будет сценарий в регрессе со скриншотами каждого шага)
+
+МЕНЯЕТСЯ В РЕГРЕССЕ (если BDD включён и задача меняет уже проверяемое поведение)
+- <область/сценарий>: было <…> → станет <…>
 
 ЧТО МОЖЕТ СЛОМАТЬСЯ И ЧТО ПРОВЕРИМ (если есть спецификация)
 Риски: RISK-1 <что пойдёт не так, насколько плохо>; …
@@ -171,15 +176,18 @@ If needed — `mcp__github__pull_request_read` on the 1–2 most relevant to see
 - If the task **changes a contract or removes behavior** (meaning `/work-on-issue` may need to edit/delete existing tests) — add an "Affected existing tests (preliminary)" section listing: which test and why it is expected to change. This gives `/work-on-issue` step 3.6 material for confirmation and makes review easier.
 
 - **Write a verification spec** (unless `SPEC_TESTS` is `off`, or the task is docs / config / a pure refactor with no behavior change). `/work-on-issue` step 3.0 gives this spec to an **isolated test-author sub-agent**, which writes the tests *before* the code. The implementer may not change those tests, and step 3.9 checks that every ID has one. So the spec is the ceiling on test quality: an item missing here will not be tested by anyone. Rules:
-  - **Number the AC**: `- [ ] AC-1: …`. Each one must be observable from outside (an output, a state, an error, a response), not "code is clean".
+  - **Number the AC and write every one as Given / When / Then**: `- [ ] AC-1: Given <state>, when <action>, then <observable outcome>`. This is not optional, and it applies with BDD on or off. Each one must be observable from outside (an output, a state, an error, a response), not "code is clean". One AC is one behavior, so one When. Two actions make two ACs. The Then names exact values where there are any ("shows 3 photos in upload order", not "shows the photos").
+  - With `BDD: on`, every AC becomes a scenario in the regression, driven through the UI, or through the HTTP API when the behavior has no UI. An AC that neither can reach (a background job's internal effect, a log line) gets `(no-bdd: <reason>)`. It is still unit-tested, but it gets no scenario.
   - **Risks** (`RISK-n [high|medium|low]`) are the most important part, and the part agents skip. Ask "how could this ship broken, or be abused?": wrong permission, race, double submit, partial failure, data loss, regression of adjacent behavior. Write the failure itself, not the defence.
   - **Edge cases** (`EDGE-n`): the exact boundaries. Empty / one / max, `==` at a limit, duplicates, unicode, timezone, concurrent, retry.
   - **Invariants** (`INV-n`): rules that hold for *every* input or sequence ("balance never negative", "a user has at most one active token"). These become property-style tests.
   - **Interface**: the public names (functions, endpoints, components, error types) the tests may rely on, existing or new. Without this, the test author has to guess the API.
   - Something that cannot be automated (visual polish, copy tone) is marked `(manual: <reason>)`. It stays on the list but gets no test.
   - IDs are stable once the issue exists. Never renumber. Add new ones at the end.
-  - For a **bug**: `AC-1` is "the reproduction from Steps to reproduce now gives Expected behavior". Add `RISK-*` for the adjacent behavior the fix could break.
+  - For a **bug**: `AC-1` is the reproduction as Given/When/Then: Given its preconditions, when its action, then Expected behavior. Add `RISK-*` for the adjacent behavior the fix could break.
   - Keep it proportional. A small task gets 2–4 items in total, not a form filled out for its own sake.
+
+- **`## Changes scenarios`** (only with `BDD: on`). Search the living regression for scenarios that pin behavior this task changes or removes. Grep `<BDD_DIR>/features/**/*.feature` for the area's `@area-<name>` tag and for the screens, endpoints and terms the task touches. Read the candidates. List each one that must change: `` `features/<area>/<file>.feature` — "<Scenario title>" — <what changes> ``. The spec-test author rewrites exactly these. Any other scenario that goes red during the work is a regression, not a planned change. If the task changes nothing that is already pinned, omit the section. For a **bug**, the scenario that pins the buggy behavior (if one exists) belongs here.
 
 - If the task **already needs a manual step outside the code** to go live (an env var, a secret, a hosting/infra setting, a one-off script) — add a `## Prod checklist` section at the end of the body with `Before deploy:` / `After deploy:` checkbox items, and add `PROD_ACTION_LABEL` to the labels in step 5. Name the variable and where it is set, never its value. `/work-on-issue` step 3.7 adds whatever the code turns up later, and `/push-to-prod` will not deploy until the **Before** items are done. Skip if `PROD_ACTION_LABEL` is blank.
 
@@ -193,8 +201,12 @@ If needed — `mcp__github__pull_request_read` on the 1–2 most relevant to see
 <what and how we do it, which files/modules are touched>
 
 ## Acceptance criteria
-- [ ] AC-1: <measurable criterion 1>
-- [ ] AC-2: <measurable criterion 2>
+- [ ] AC-1: Given <state>, when <action>, then <observable outcome>
+- [ ] AC-2: Given …, when …, then … (no-bdd: <reason>)   ← only when no UI/API can observe it
+
+## Changes scenarios
+<only with BDD: on and when pinned behavior changes; omit otherwise>
+- `features/<area>/<file>.feature` — "<Scenario title>" — <what changes>
 
 ## Verification spec
 <omit for docs/config/pure-refactor tasks, or when SPEC_TESTS is off>
@@ -241,7 +253,10 @@ After deploy:
 Python, Django, Node, OS, prod/local
 
 ## Acceptance criteria
-- [ ] AC-1: following Steps to reproduce now gives Expected behavior
+- [ ] AC-1: Given <the preconditions from Steps to reproduce>, when <the reproducing action>, then <Expected behavior>
+
+## Changes scenarios
+<only with BDD: on, if a scenario pins the buggy behavior; omit otherwise>
 
 ## Verification spec
 <same shape as for a feature: RISK-* for the adjacent behavior the fix could break, EDGE-*, INV-*, Interface>

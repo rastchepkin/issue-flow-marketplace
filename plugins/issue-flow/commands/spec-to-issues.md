@@ -23,7 +23,7 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 
 ## Project config — read this first
 
-Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `USER_LANGUAGE`. If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `BDD`, `BDD_DIR`, `USER_LANGUAGE`. If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
 Sibling commands: `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:batch-work`, `/issue-flow:report`, `/issue-flow:push-to-prod`.
 
@@ -50,7 +50,8 @@ The issue-flow spec template (`.specify/templates/overrides/spec-template.md`) a
 - Every Edge Cases bullet gets an `EDGE-<n>` ID and a story scope `(USk[, USm])`. Infer the scope from what the bullet talks about. When it is genuinely cross-cutting, scope it to every story that can violate it.
 - Each story gets a `**Depends on**:` line. Infer it from the plan (shared foundation, entities a story needs that an earlier story creates). The default is `none`.
 - `## Risks` and `## Invariants` sections. **If they are missing, draft them**, because risks are the part agents skip and the part that matters most. Per story, ask how it could ship broken or be abused: wrong permission, race, double submit, partial failure, data loss, and above all regression of existing behavior. Read the code the plan touches, plus its callers and their tests, to find that behavior. Write `RISK-<n> [high|medium|low] (USk): <the failure, observable>` and `INV-<n> (USk…): <rule for every input>`. Keep it proportional: 1–3 risks per story, invariants only where a real one exists.
-- Anything that cannot be automated stays listed and gets `(manual: <reason>)`.
+- Anything that cannot be automated stays listed and gets `(manual: <reason>)`. With `BDD: on`, an AC that neither the UI nor the HTTP API can observe gets `(no-bdd: <reason>)`: it is unit-tested, but it gets no regression scenario.
+- Every AC must read `Given …, when …, then …` with one When. Split an acceptance scenario that has two actions into two ACs.
 
 Write the normalized `spec.md` back to disk. List every change you made (IDs assigned, scopes inferred, risks drafted) for the sign-off. They become part of the spec the user approves.
 
@@ -125,6 +126,9 @@ Interface (what tests may rely on)
 - entities: `<DIR>/data-model.md` — <Entity, Entity>
 - `<module.function(...)>` (new | existing) — <only names the plan fixes>
 
+## Changes scenarios
+<only with BDD: on: existing scenarios in <BDD_DIR>/features that pin behavior this story changes — `features/<area>/<file>.feature` — "<title>" — <what changes>; omit otherwise>
+
 ## Implementation plan (draft)
 <3–6 bullets from plan.md relevant to this story. The story that carries the shared foundation (schema, base models, config) lists it here.>
 
@@ -140,7 +144,8 @@ Rules for the story body:
 - **Keep the spec's IDs exactly** (`AC-4` stays `AC-4`). Do not renumber per issue.
 - **Never write another story's ID anywhere in the body**, not even "EDGE-2 is handled in #12". `/work-on-issue` step 3.9 treats every `AC|RISK|EDGE|INV-<n>` in the body as declared by *this* issue, and a foreign ID would show up as uncovered. Refer to other stories by issue number only.
 - A cross-cutting `EDGE`/`RISK`/`INV` goes into every story issue it is scoped to. Each issue gets its own test for it, which is cheap insurance against the later story breaking it.
-- `(manual: …)` annotations are carried over verbatim.
+- `(manual: …)` and `(no-bdd: …)` annotations are carried over verbatim.
+- **`## Changes scenarios`** (with `BDD: on`): for each story, grep `<BDD_DIR>/features/**/*.feature` for scenarios pinning behavior the story changes, as `/issue-flow:plan-issue` step 4 does. They also go into the step-6 sign-off ("МЕНЯЕТСЯ В РЕГРЕССЕ").
 - Write in English, like every issue.
 - When `SPEC_TESTS` is `off`, drop the IDs' role as test targets but keep the AC list. Omit `## Verification spec`.
 

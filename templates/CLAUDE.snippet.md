@@ -28,6 +28,20 @@ sub-agent. An issue that needs a human decision is **parked** (branch pushed, PR
 `needs-decision`) and the batch continues — unless a later issue in the list depends on it, in which
 case it escalates instead.
 
+### Acceptance criteria are Given/When/Then, and the BDD regression is their evidence
+
+Every AC is one `Given <state>, when <action>, then <observable outcome>`, on every route. With `BDD: on`
+in `.claude/flow.config.md`, each AC is also a Gherkin scenario in `<BDD_DIR>/features/<area>/*.feature`,
+tagged `@spec-<N>-AC-<k>`. The isolated spec-test author writes it, and it is frozen like any spec test. The
+`.feature` files are the platform's living regression, organized by area and not by issue (conventions:
+`<BDD_DIR>/features/CONVENTIONS.md`). Every Given/When/Then step of a UI scenario attaches a screenshot to
+the HTML report. When an issue changes pinned behavior, it lists the scenario under `## Changes scenarios`,
+and the author, never the implementer, rewrites it. Any other red scenario is a regression to fix in the code.
+PRs run their areas locally, and the report stays local. `/push-to-prod` runs the full regression against
+what is about to ship, blocks on red, and publishes the report as a zip on a `regression-…` prerelease.
+`/issue-flow:regress` runs any subset on demand. `/issue-flow:bdd-backfill <area>` pins existing behavior
+after the user signs off on what is correct.
+
 ### Large features: designed in Spec Kit, delivered as issues
 
 When a feature is too big for one issue (several independently shippable user journeys, or real design

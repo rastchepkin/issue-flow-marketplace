@@ -36,6 +36,9 @@
       "Bash(gh api graphql:*)",
       "Bash(gh label create:*)",
       "Bash(gh pr view:*)",
+      "Bash(gh release view:*)",
+      "Bash(gh release create regression-:*)",
+      "Bash(gh release upload regression-:*)",
 
       "Bash(uv:*)",
       "Bash(uv run:*)",
@@ -44,6 +47,7 @@
       "Bash(mypy:*)",
       "Bash(npm:*)",
       "Bash(npx:*)",
+      "Bash(node bdd-trace.mjs:*)",
 
       "mcp__github__list_issues",
       "mcp__github__list_pull_requests",

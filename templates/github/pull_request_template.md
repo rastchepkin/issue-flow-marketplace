@@ -12,6 +12,11 @@ Closes #
      | ID | Requirement / risk | Tests | Status |   — every non-manual ID needs ≥1 green test tagged
      `spec: #N/<ID>`. Add the mutation score on changed lines and any spec gaps. Delete otherwise. -->
 
+## BDD evidence
+<!-- Only if BDD is on in .claude/flow.config.md. The local run: scope, run id, result, and the
+     requirement → scenario → result table from bdd-trace.mjs for this issue. Scenarios changed via the
+     issue's `## Changes scenarios` are listed with what changed. Delete otherwise. -->
+
 ## Prod steps
 <!-- Only if this change needs a manual step outside the code to go live (env var, secret, infra
      setting, one-off script). Track the steps in the issue's `## Prod checklist` and label it
@@ -25,5 +30,6 @@ Closes #
 - [ ] `ruff check .` clean
 - [ ] `mypy --strict` clean
 - [ ] E2E test added/updated OR noted "E2E not applicable: <reason>"
+- [ ] BDD: every AC has a green scenario tagged `@spec-<N>-AC-<k>` (local run attached above) OR BDD off / AC marked `no-bdd`
 - [ ] Existing-test changes judged and recorded above OR existing tests not touched
 - [ ] docs/README updated if needed
