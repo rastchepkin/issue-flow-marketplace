@@ -162,13 +162,13 @@ Combine that with the report-comment signal from step 1 and re-enter at the matc
 |---|---|
 | no remote branch, no PR | **step 2** below — create the branch |
 | remote branch, no PR | checkout the branch; **step 3.0** if the spec applies and the branch has no `test(spec):` commit yet (a spec already written to the issue by 3.0a is reused, not redrafted). If a `test(char):` commit exists, resume 3.0c at the first missing commit: seam `refactor:`, then the second `test(spec):`. Else **step 3** — finish the work |
-| PR **open**, no code-review comment on it | **step 5.5** |
-| PR **open**, code-review comment present | **step 5.6** (the security review always re-runs on resume — it leaves no artifact to detect, and re-running a hard gate is the safe direction) |
+| PR **open**, no code-review marker on it | **step 5.5**. If the code-review skill already posted its own comment, 5.5 reconciles that comment instead of re-running the review (see "On a resume" there) |
+| PR **open**, code-review marker present | **step 5.5 + 5.6, resume path**: finish the one round of fixes if the marker lists any and their commit is missing, then the security review, then step 6. The security review always re-runs on resume: it leaves no artifact to detect, and re-running a hard gate is the safe direction |
 | PR **merged**, no `/report` comment on the issue | **step 7a** (close the issue if still open), then **step 8** |
 | PR **merged**, `/report` comment present | **step 7a** if the issue is still open; otherwise nothing to do — tell the user in one line and exit |
 | issue **cancelled** (closed as `not_planned`) but a branch/PR exists | stop and ask. The work was abandoned after it started, so the open PR is now litter: offer to close the PR (leaving the branch — deleting it is the user's call). Do not merge and do not report. |
 
-Detect the code-review comment via `mcp__github__pull_request_read(method=get_comments, …)`. When resuming onto an existing branch, `git checkout <branch> && git pull --ff-only origin <branch>` first, and do **not** re-run steps the table says are already done.
+Read the PR comments with `mcp__github__pull_request_read(method=get_comments, …)`. The **code-review marker** is the comment whose body contains `<!-- issue-flow:code-review-done -->`, which step 5.5 posts once the review is reconciled (format there). The skill's own review comment (posted by `CODE_REVIEW_SKILL`, usually headed `Code review`) is not the marker: it only says the review ran, not that its findings were handled. Do not compare commit and comment timestamps. When resuming onto an existing branch, `git checkout <branch> && git pull --ff-only origin <branch>` first, and do **not** re-run steps the table says are already done.
 
 **Clean slate — create the branch:**
 
@@ -767,9 +767,15 @@ First make `origin/HEAD` resolve. The security review diffs against `origin/HEAD
 git remote set-head origin <DEV_BRANCH> 2>/dev/null || git remote set-head origin --auto 2>/dev/null || true
 ```
 
-Then dispatch. Skip either sub-agent whose skill is `none` in `.claude/flow.config.md` (`CODE_REVIEW_SKILL` / `SECURITY_REVIEW`); if `CODE_REVIEW_SKILL` is `none`, do a plain self-review of the diff inline instead.
+Then dispatch. Skip either sub-agent whose skill is `none` in `.claude/flow.config.md` (`CODE_REVIEW_SKILL` / `SECURITY_REVIEW`); if `CODE_REVIEW_SKILL` is `none`, do a plain self-review of the diff inline instead. Whichever way the code review ran, it ends with the marker below.
 
-**On a resume** (step 2 routed you here with a code-review comment already on the PR): dispatch **only** the security sub-agent. The code review already ran, so re-running it would be a second round, which this step forbids. But do not assume its fixes landed: the most common reason to resume here is a run that stopped right after the review returned. If the branch has no commit after the code-review comment's timestamp, read that PR comment, reconcile its findings against the issue yourself (the rules in the code-review prompt below), and apply the `adequate` ones as the one round of fixes while the security sub-agent runs. The security review always re-runs, because it leaves no artifact to detect and a stale pass is not a pass.
+**On a resume**, do not run the code review again. That would be a second round, which this step forbids. Which resume path applies depends on what step 2 found:
+
+- **Marker present.** The review is done and reconciled. If the marker lists `adequate` findings and the branch has no commit with the trailer `Review-fixes: #<PR>`, the run stopped before its fixes landed: apply exactly the findings the marker lists. Do not re-reconcile; the marker is the decision. Commit and push them, and only **then** dispatch the security sub-agent, so it reviews the finished tree, fix commit included. If the fixes are already on the branch, or the marker lists none, dispatch only the security sub-agent.
+- **No marker, but the skill's review comment is on the PR.** The review ran, and the run stopped before reconciling it. Do not dispatch the code-review sub-agent. Read that comment, reconcile it against the issue with the full rules in part (2) of the code-review prompt below, post the marker, then apply, commit and push the fixes. Dispatch the security sub-agent after the push.
+- **No marker and no skill comment.** Run step 5.5 + 5.6 from the start. If an inline review had run before the stop, it left nothing behind and no fixes had been made, so this is not a second round of fixes.
+
+The security review always re-runs on resume, because it leaves no artifact to detect and a stale pass is not a pass.
 
 ```
 Agent(subagent_type="claude", model="sonnet", description="Code review PR",
@@ -824,10 +830,20 @@ Return exactly one JSON object as your final message, nothing else:
 
    **Read the result tolerantly.** The sub-agent is told to return the JSON object, but a skill sometimes takes over its final message:
    - **valid JSON** → use it as is;
-   - **prose or a raw list of findings instead of JSON** → do the reconciliation yourself, quickly: keep only real, in-scope defects and AC/CLAUDE.md violations on lines this PR changed, and treat the rest as `rejected`. Do not re-run the review, and do not ask the user;
-   - **empty, truncated, or an error** (the skill failed) → note `code review не отработал: <one-line reason>` in one line, skip the fixes, and go on to step 6. The PR comment, if one was posted, still holds the review for a human.
+   - **prose or a raw list of findings instead of JSON** → reconcile it yourself with the full rules in part (2) of the code-review prompt: read the issue, its comments, the constitution and the Spec Kit contracts / data model where they apply. Do not re-run the review, and do not ask the user. Keep the raw findings out of your messages: work them down to the `adequate` list and the rejected count;
+   - **empty, truncated, or an error** (the skill failed) → do not merge an unreviewed PR. Fall back to the inline self-review used when `CODE_REVIEW_SKILL` is `none`, reconcile it the same way, and record the failure in the marker (`review: self-review — <one-line reason>`). Step 8's report and step 9's wrap-up then say in one line that the PR got only a self-review, and why. Under `/batch-work` this goes into the `review` field of the returned JSON.
 
-   **Exactly one round of fixes.** Apply fixes for the `adequate` findings only. Keep the TDD discipline: if a fix changes behavior, add or adjust a test first (the step-3.6 gate on **existing**-test edits still applies). Re-run the relevant local gates. Commit as a focused `fix:`/`refactor:` commit and `git push` to the same branch — the push re-triggers CI, which step 6 waits on. If there were no findings, or all were rejected, note that in one line and proceed; no commit needed. **Do not re-run the review after applying the fixes.** Then go straight to step 6 in the **same** turn.
+   **Post the marker, then fix.** Right after reconciling, before editing anything, post one PR comment with `mcp__github__add_issue_comment` (on the PR number). It is the record step 2 resumes from:
+
+   ```markdown
+   <!-- issue-flow:code-review-done -->
+   **Code review reconciled.** review: <skill | self-review (CODE_REVIEW_SKILL none) | self-review — <reason the skill failed>>
+   Fixes: <pending — N findings below | none (no findings) | none (all M rejected)>
+   - `<file>:<line>` — <summary> → <fix>
+   Rejected: <M>
+   ```
+
+   **Exactly one round of fixes.** Apply fixes for the `adequate` findings listed in the marker only. Keep the TDD discipline: if a fix changes behavior, add or adjust a test first (the step-3.6 gate on **existing**-test edits still applies). Re-run the relevant local gates. Commit as a focused `fix:`/`refactor:` commit whose message ends with the trailer line `Review-fixes: #<PR>`, and `git push` to the same branch. The push re-triggers CI, which step 6 waits on. If the marker lists no fixes, proceed; no commit needed. **Do not re-run the review after applying the fixes.** Then go straight to step 6 in the **same** turn.
 
 **Never poll for a review result.** Both sub-agents return their verdict **synchronously** — the moment the Agent call returns, you have it. Do **not** spawn a background `Bash`/`sleep` loop, and do **not** create a "wait until the agents post their result" task: there is nothing to wait for, and a background wait **dies when the container is reclaimed**, leaving the flow hanging forever.
 
@@ -907,7 +923,7 @@ Which issues are in `DEV_BRANCH` but not yet released is answered by the open `d
 
 ### 8. Auto-report
 
-Immediately after merge, execute the `/issue-flow:report $ARGUMENTS` steps without pauses and without preview-confirm: gather facts from git/tests, map to issue AC, publish **one** comment via `mcp__github__add_issue_comment`. Details in the `/issue-flow:report` command.
+Immediately after merge, execute the `/issue-flow:report $ARGUMENTS` steps without pauses and without preview-confirm: gather facts from git/tests, map to issue AC, publish **one** comment via `mcp__github__add_issue_comment`. Details in the `/issue-flow:report` command. If the code-review marker says `review: self-review — <reason the skill failed>`, add one line to the report: the review skill failed, and the PR got only an inline self-review.
 
 This is also the step a **resumed** run lands on when the PR merged while the session was away.
 
@@ -962,6 +978,7 @@ Return to the user in one message:
 - URL of the merged PR;
 - URL of the posted report comment;
 - the deploy verdict from step 8.5 (one line: live on `DEV_BRANCH`, or the deploy issue to look at) — omit this line if `DEPLOY_VERIFY` is `none`;
+- if the code-review skill failed and the review fell back to a self-review: one line saying so, with the reason;
 - briefly (1–2 lines): what is closed, what remains (if anything — that is follow-up, not the current task);
 - if the issue is a story of a Spec Kit epic: one line — the epic was closed (step 8.2), or which of its stories are still open;
 - if the issue has a `## Prod checklist`: one line — `Ручные шаги для прода записаны в #N — /push-to-prod напомнит.` plus anything still needed on the `DEV_BRANCH` environment.
