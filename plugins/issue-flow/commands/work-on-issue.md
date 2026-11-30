@@ -148,7 +148,10 @@ This step is **best-effort**: if the call fails (e.g. the local `gh` token lacks
 ```bash
 git fetch origin <DEV_BRANCH>
 git ls-remote --heads origin | grep -E "refs/heads/(feat|fix)/$ARGUMENTS-" || true
+git branch --list "feat/$ARGUMENTS-*" "fix/$ARGUMENTS-*"
 ```
+
+Nothing is pushed before step 4, so the step-3.0 spec commits (`test(spec):`, `test(char):`, the seam `refactor:`) can exist **only locally**. A local branch with no remote counterpart is treated like "remote branch, no PR" below: check it out (skip the `git pull`) and resume on it. Never create a second branch for the same issue.
 
 If a remote branch matches, read its PR (and whether it merged):
 
@@ -160,8 +163,8 @@ Combine that with the report-comment signal from step 1 and re-enter at the matc
 
 | Observed state | Re-enter at |
 |---|---|
-| no remote branch, no PR | **step 2** below — create the branch |
-| remote branch, no PR | checkout the branch; **step 3.0** if the spec applies and the branch has no `test(spec):` commit yet (a spec already written to the issue by 3.0a is reused, not redrafted). If a `test(char):` commit exists, resume 3.0c at the first missing commit: seam `refactor:`, then the second `test(spec):`. Else **step 3** — finish the work |
+| no remote **and no local** branch, no PR | **step 2** below — create the branch |
+| remote or local-only branch, no PR | checkout the branch; **step 3.0** if the spec applies and the branch has no `test(spec):` commit yet (a spec already written to the issue by 3.0a is reused, not redrafted). If a `test(char):` commit exists, resume 3.0c at the first missing commit: seam `refactor:`, then the second `test(spec):`. Else **step 3** — finish the work |
 | PR **open**, no code-review marker on it | **step 5.5**. If the code-review skill already posted its own comment, 5.5 reconciles that comment instead of re-running the review (see "On a resume" there) |
 | PR **open**, code-review marker present | **step 5.5 + 5.6, resume path**: finish the one round of fixes if the marker lists any and their commit is missing, then the security review, then step 6. The security review always re-runs on resume: it leaves no artifact to detect, and re-running a hard gate is the safe direction |
 | PR **merged**, no `/report` comment on the issue | **step 7a** (close the issue if still open), then **step 8** |
@@ -418,7 +421,7 @@ node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
 - **All green** → keep `$RUN` and `trace.md` for the PR body (step 5).
 - **A scenario of this issue is red** → the implementation is not done. Fix the code, never the scenario (step 3, rule 3).
 - **Any other scenario is red** → a regression this branch caused, unless the scenario is listed in `## Changes scenarios`, in which case the author already rewrote it. Fix the code. If the red scenario pins behavior that this issue really must change, and the issue does not say so, that is an AC/spec ambiguity fork (Mode): ask whether to add it to `## Changes scenarios`. If yes, update the issue, and the **author** rewrites the scenario.
-- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`, then run with `BDD_FRESH_SERVER=1 BDD_PORT=<a free port>` so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Do not fix it here. Note it in the PR body, and continue.
+- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`, install dependencies in it (`npm ci` in `<BDD_DIR>` and in the app directory; a fresh worktree has no `node_modules`), then run with `BDD_FRESH_SERVER=1 BDD_PORT=<a free port>` so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Do not fix it here. Note it in the PR body, and continue.
 
 The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-regression evidence is produced at `/push-to-prod`.
 
@@ -429,8 +432,8 @@ Tests are guardrails. **Adding** new tests never needs approval. **Editing or de
 Compute the test diff first (adapt the pathspecs to this project's test layout):
 
 ```bash
-git diff <DEV_BRANCH>... --stat -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
-git diff <DEV_BRANCH>...      -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
+git diff origin/<DEV_BRANCH>... --stat -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
+git diff origin/<DEV_BRANCH>...      -- '**/test_*.py' '**/*_test.go' '**/*.test.*' '**/tests/**' '**/__tests__/**' '**/conftest.py'
 ```
 
 With `BDD: on`, add `'<BDD_DIR>/features/**'` to both pathspecs. A changed scenario is a changed test.
@@ -649,25 +652,30 @@ Act on it:
 
 **Skip unless** step 3.0 ran. This check uses no model judgment. It is plain text matching, so it cannot be argued with.
 
-Write the issue body to a temp file outside the repo, then:
+All scratch files go to a temp directory **outside the repo**. A stray `declared.txt` in the worktree would make step 8's `/report` see uncommitted changes and stop. Write the issue body to `$T/issue.md`, then:
 
 ```bash
 N=<N>
+T=$(mktemp -d)   # write the issue body to $T/issue.md
+# Only DEFINITION lines declare an ID: a list item that starts with it
+# ("- [ ] AC-1: …", "- RISK-1 [high]: …", "- **EDGE-2** (US1): …").
+# An ID merely mentioned elsewhere ("race like EDGE-2") declares nothing.
+DEF='^[[:space:]]*- (\[[ xX]\] )?\**(AC|RISK|EDGE|INV)-[0-9]+'
+first_id() { sed -E 's/^[[:space:]]*- (\[[ xX]\] )?\**((AC|RISK|EDGE|INV)-[0-9]+).*/\2/'; }
 # IDs the issue declares, minus the manual ones
-grep -E '\b(AC|RISK|EDGE|INV)-[0-9]+' issue.md | grep -v '(manual:' \
-  | grep -oE '\b(AC|RISK|EDGE|INV)-[0-9]+' | sort -u > declared.txt
+grep -E "$DEF" "$T/issue.md" | grep -v '(manual:' | first_id | sort -u > "$T/declared.txt"
 # IDs the tests claim
 git grep -hoE "spec: .*" -- <test pathspecs from step 3.6> \
-  | grep -oE "#$N/(AC|RISK|EDGE|INV)-[0-9]+" | sed "s|#$N/||" | sort -u > tagged.txt
+  | grep -oE "#$N/(AC|RISK|EDGE|INV)-[0-9]+" | sed "s|#$N/||" | sort -u > "$T/tagged.txt"
 # with BDD on: scenario tags count as tests too
 git grep -hoE "@spec-$N-(AC|RISK|EDGE|INV)-[0-9]+" -- '<BDD_DIR>/features/**/*.feature' \
-  | sed "s|@spec-$N-||" | sort -u > scenarios.txt
-sort -u tagged.txt scenarios.txt -o tagged.txt
-comm -23 declared.txt tagged.txt   # uncovered: declared but no test
-comm -13 declared.txt tagged.txt   # orphans: a tag for an ID the issue does not declare
+  | sed "s|@spec-$N-||" | sort -u > "$T/scenarios.txt"
+sort -u "$T/tagged.txt" "$T/scenarios.txt" -o "$T/tagged.txt"
+comm -23 "$T/declared.txt" "$T/tagged.txt"   # uncovered: declared but no test
+comm -13 "$T/declared.txt" "$T/tagged.txt"   # orphans: a tag for an ID the issue does not declare
 # with BDD on: every AC needs a scenario, not just a unit test
-grep -E '\bAC-[0-9]+' issue.md | grep -vE '\((manual|no-bdd):' | grep -oE '\bAC-[0-9]+' | sort -u > ac.txt
-comm -23 ac.txt scenarios.txt      # ACs without a scenario
+grep -E "$DEF" "$T/issue.md" | grep -vE '\((manual|no-bdd):' | first_id | grep '^AC-' | sort -u > "$T/ac.txt"
+comm -23 "$T/ac.txt" "$T/scenarios.txt"      # ACs without a scenario
 ```
 
 - **ACs without a scenario** (BDD on) → treat them like uncovered IDs: back to the author.
@@ -843,7 +851,11 @@ Return exactly one JSON object as your final message, nothing else:
    Rejected: <M>
    ```
 
-   **Exactly one round of fixes.** Apply fixes for the `adequate` findings listed in the marker only. Keep the TDD discipline: if a fix changes behavior, add or adjust a test first (the step-3.6 gate on **existing**-test edits still applies). Re-run the relevant local gates. Commit as a focused `fix:`/`refactor:` commit whose message ends with the trailer line `Review-fixes: #<PR>`, and `git push` to the same branch. The push re-triggers CI, which step 6 waits on. If the marker lists no fixes, proceed; no commit needed. **Do not re-run the review after applying the fixes.** Then go straight to step 6 in the **same** turn.
+   **Exactly one round of fixes.** Apply fixes for the `adequate` findings listed in the marker only. Keep the TDD discipline: if a fix changes behavior, add or adjust a test first (the step-3.6 gate on **existing**-test edits still applies). Re-run the relevant local gates. Commit as a focused `fix:`/`refactor:` commit whose message ends with the trailer line `Review-fixes: #<PR>`, and `git push` to the same branch. The push re-triggers CI, which step 6 waits on. If the marker lists no fixes, proceed; no commit needed. **Do not re-run the code review after applying the fixes.**
+
+   **If you made a `Review-fixes` commit, re-run the security sub-agent** (step 5.6, same prompt) on the pushed tree before step 6. The parallel pass reviewed the tree *before* the fixes, so its verdict does not cover the fix commit, and a fix can introduce exactly what it checks for. This is not a second round of code review: the security pass is a gate, not a fixer, and re-running it is the safe direction. Its verdict replaces the earlier one. A finding stops the flow as usual. If there were no fixes, the parallel verdict stands.
+
+   Then go straight to step 6 in the **same** turn.
 
 **Never poll for a review result.** Both sub-agents return their verdict **synchronously** — the moment the Agent call returns, you have it. Do **not** spawn a background `Bash`/`sleep` loop, and do **not** create a "wait until the agents post their result" task: there is nothing to wait for, and a background wait **dies when the container is reclaimed**, leaving the flow hanging forever.
 

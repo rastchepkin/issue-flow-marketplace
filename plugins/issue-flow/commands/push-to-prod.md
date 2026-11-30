@@ -165,16 +165,17 @@ Write the list for humans — these issues are **already closed** (by `/work-on-
 
 Feature PRs only ran their own areas, locally. Before `DEV_BRANCH` reaches production, the **whole** living regression runs once, against what is about to ship. A red scenario blocks the release. The green report, with a screenshot of every Given/When/Then step, is the evidence for every requirement in it.
 
-**Reuse first (resumability).** The run id is `release-<sha7 of origin/DEV_BRANCH>`. If `<BDD_DIR>/<BDD_REPORT_DIR>/<run-id>/trace.md` exists and its summary shows **at least one scenario**, 0 failed and 0 not run, the run for this exact commit already passed. A summary of `0 scenarios` is a broken run (empty report, webServer that never started), not a pass: delete that run's directory and run again. Reuse it and skip to the PR-body update below.
+**Reuse first (resumability).** The run id is `release-<sha7 of origin/DEV_BRANCH>`. If `<BDD_DIR>/<BDD_REPORT_DIR>/<run-id>/trace.md` exists and its summary shows **at least one passed scenario**, 0 failed and 0 not run, the run for this exact commit already passed. A summary of `0 scenarios`, or `0 passed` (everything skipped), is a broken run (empty report, webServer that never started), not a pass: delete that run's directory and run again. Reuse it and skip to the PR-body update below.
 
 **Target** (`BDD_RELEASE_TARGET`):
 
 - `dev` (default): the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`, which is literally what will be promoted. First make sure it runs `origin/<DEV_BRANCH>`'s head. If `DEPLOY_VERIFY` is configured, dispatch the `DEPLOY_VERIFY_SKILL` sub-agent (as in step 5.5, for the DEV environment and SHA `git rev-parse origin/<DEV_BRANCH>`). If it reports a different SHA, stop: the dev deploy is behind, and testing it would test the wrong code. Without `DEPLOY_VERIFY`, say in one line that the deployed SHA could not be checked, and continue.
-- `local`: a clean worktree of `origin/<DEV_BRANCH>` (`git worktree add ../release-check origin/<DEV_BRANCH>`), with the app started by the config's `webServer`. Remove the worktree afterwards.
+- `local`: a clean worktree of `origin/<DEV_BRANCH>` (`git worktree add ../release-check origin/<DEV_BRANCH>`), with the app started by the config's `webServer`. A fresh worktree has no `node_modules` (it is gitignored), so install dependencies first: `npm ci` in the worktree's `<BDD_DIR>` and in its app directory (or the project's equivalent). Without them `<BDD_GEN_CMD>` fails, no report is written, and the run reads as red for the wrong reason. Remove the worktree afterwards.
 
 ```bash
 cd <BDD_DIR>                                   # in the worktree for `local`
-RUN=release-$(git rev-parse --short origin/<DEV_BRANCH>)
+TESTED_SHA=$(git rev-parse origin/<DEV_BRANCH>)  # the exact commit this regression proves
+RUN=release-$(git rev-parse --short $TESTED_SHA)
 export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
 export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>      # `dev` only; leave unset for `local`
 export BDD_FRESH_SERVER=1 BDD_PORT=<free port> # `local` only: start the worktree's own app, never reuse a running one
@@ -185,7 +186,7 @@ node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Release regression — $
 
 For `local`, copy the run's directory back to `<BDD_DIR>/<BDD_REPORT_DIR>/` in the main checkout before removing the worktree, so step 6.5 and later re-runs find it.
 
-`bdd-trace.mjs` exits non-zero when any scenario failed or did not run, **and when the report has no scenarios at all**. Treat all three as red.
+`bdd-trace.mjs` exits non-zero when any scenario failed or did not run, **when the report has no scenarios at all, and when none of them passed** (all skipped). Treat all of these as red.
 
 **Red → stop, and do not merge.** First, if an earlier run already armed auto-merge on this PR, disarm it: `gh pr merge --disable-auto <PR>`. Otherwise GitHub still merges the release on green CI and ships the regression. Run it every time you hit red. If `gh` answers that auto-merge is not enabled on the PR, nothing was armed. That is fine, carry on. Then tell the user in `USER_LANGUAGE`, one line per failing scenario: the scenario, its feature file, the `@spec-<N>-<ID>` tags (so you can tell which issue's requirement broke; `@backfill` = older behavior pinned before the regression existed), the failing step, and the screenshot's place in the report. Recommend the fix route: a `[bug]` issue via `/issue-flow:plan-issue` for each distinct cause, worked into `DEV_BRANCH`, then re-run `/push-to-prod`. If the user explicitly decides to ship anyway, record that in the release PR body under `## Regression` ("shipped with N known failures: … — accepted by the user") and continue. Never skip a failure silently.
 
@@ -193,7 +194,7 @@ For `local`, copy the run's directory back to `<BDD_DIR>/<BDD_REPORT_DIR>/` in t
 
 ```markdown
 ## Regression
-Full BDD regression on <dev env | local build> at `<sha7>`: <passed>/<total> scenarios green.
+Full BDD regression on <dev env | local build> at `<TESTED_SHA, full 40 chars>`: <passed>/<total> scenarios green.
 Evidence: <link added at step 6.5 | local only (BDD_PUBLISH: none)>
 
 | Shipped issue | Requirements with a scenario | Result |
@@ -238,25 +239,37 @@ On the user's confirmation:
 
 - tick the confirmed items `[x]` in the release PR body (`mcp__github__update_pull_request`) **and** in each issue's `## Prod checklist` (`mcp__github__issue_write(method=update, body=…)` — edit only those checkbox lines, never rewrite the rest of the body);
 - if some items are confirmed as "not needed anymore", strike them (`- [x] ~~…~~ — not needed: <reason>`) rather than deleting them;
-- once every **Before deploy** item is checked → continue to 4a/4b in the same turn.
+- once every **Before deploy** item is checked → continue to 4.1, then 4a/4b, in the same turn.
 
 The ticks are the durable state: a re-run after the session died finds them in the PR body and does not ask again. The user may also tick the boxes on GitHub directly — that counts as confirmation. With no unchecked **Before deploy** item, this sub-step is a silent pass-through.
 
 **This command is resumable.** Re-running it after a session dies is safe: step 3 finds the existing release PR instead of creating a second one, and a PR that merged while you were away is detected here (`state=closed`, `merged=true`) — in that case skip to step 5's local sync and carry on to steps 5.5–7. Never open a second release PR.
+
+#### 4.1. The PR head must be the commit the regression tested (only with `BDD: on`)
+
+The release PR's head is the live `DEV_BRANCH`, not a snapshot. Anything merged into it after step 3.5 ran (a `/batch-work` night, a teammate's PR) would ship untested. Before arming or merging, read the PR's `head.sha` (`mcp__github__pull_request_read(method=get, …)`) and compare it with `TESTED_SHA` (on a resume, the full SHA in the PR body's `## Regression` line):
+
+- **Equal** → continue. Every merge below pins this SHA, so the PR merges only if the head is still the tested commit.
+- **Different** → `DEV_BRANCH` moved. Disarm auto-merge if an earlier run armed it (`gh pr merge --disable-auto <PR>`), go back to step 3.5 and run the regression on the new head. Do not merge on the old result.
+
+Without `BDD: on` there is no regression to protect; skip this step and the SHA pins below.
 
 #### 4a. `AUTO_MERGE: true` — hand the merge to GitHub
 
 Arm auto-merge with the **merge-commit** method and let GitHub do it when the checks pass, so the release does not depend on this session staying alive:
 
 ```bash
-gh pr merge --auto --merge <PR>
+gh pr merge --auto --merge --match-head-commit <TESTED_SHA> <PR>
 ```
+
+`--match-head-commit` makes GitHub refuse the merge if the head moved after the regression ran. Leave it out only with `BDD: off`.
 
 `--merge`, never `--squash` — see step 5 for why. The same precondition as in `/work-on-issue` step 6a applies: `--auto` only defers if `PROD_BRANCH` has **required status checks** in branch protection; with none, GitHub merges immediately and the CI gate is not real. Read the PR once right after arming: if it is already merged while `CI_CHECK_NAME` is still pending, say so plainly to the user and continue.
 
 Then poll `get_status` inline at ~30–45 second intervals for **at most ~10 minutes**:
 
 - **Merged in the window** → step 5's post-merge sync.
+- **The PR head changed** (with `BDD: on`, compare `head.sha` with `TESTED_SHA` on each poll) → disarm (`gh pr merge --disable-auto <PR>`) and go back to step 3.5.
 - **Still pending** → end the turn cleanly: the release PR is armed and will merge itself on green. Tell the user that re-running `/issue-flow:push-to-prod` afterwards finishes the wrap-up (step 6–7).
 - **A check failed** → auto-merge stays armed but will not fire. Stop. Release-PR fixes go through a normal feature PR into `develop` (then re-run `/push-to-prod`). Do not push directly to `develop` from this skill.
 
@@ -286,13 +299,14 @@ mcp__github__merge_pull_request(
   owner=<OWNER>,
   repo=<REPO>,
   pullNumber=<PR>,
-  merge_method=merge
+  merge_method=merge,
+  expectedHeadSha=<TESTED_SHA>   # with BDD: on; omit with BDD: off
 )
 ```
 
 **Not** `squash`. A squash collapses develop's history into a single new SHA on `main`; the next release then sees add/add conflicts on every file touched in the previous release because the original commits are unreachable from `main`.
 
-If merge fails due to a conflict with `main` — stop and ask (this is a product fork).
+If merge fails due to a conflict with `main` — stop and ask (this is a product fork). If it fails because the head no longer matches `expectedHeadSha`, `DEV_BRANCH` moved since the regression: go back to step 3.5.
 
 Sync local refs after the merge:
 
