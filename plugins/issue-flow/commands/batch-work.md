@@ -126,30 +126,39 @@ Branch type: <branch_type from Step A>
    • related_ahead = false, AUTO_MERGE false → wait for green CI and merge normally per step 6b, then steps 7–8.5. (Without auto-merge there is no way to hand the merge off, so the wait is unavoidable.)
    • -no-merge → STOP once the PR is open AND CI is green. Do NOT merge, do NOT arm auto-merge, do NOT run steps 7, 8, or 8.5. Treat existing-test changes as `-bypass` (apply automatically, never escalate, deny-list excepted) and capture the plain-language test-change cards from step 3.6 verbatim to return.
 3. When returning, respond with **exactly one** JSON object as the final message, nothing else:
-   {"status":"done","issue":N,"pr_url":"<url>","report_url":"<url>","ac":"closed | partial: <details>","test_changes":"<step-3.6 cards verbatim, or 'нет изменений существующих тестов'>"}
-   {"status":"armed","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","test_changes":"<as above>"}
-   {"status":"done_no_merge","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","test_changes":"<as above>"}
+   {"status":"done","issue":N,"pr_url":"<url>","report_url":"<url>","ac":"closed | partial: <details>","review":"skill | self-review (config) | self-review: <reason the skill failed>","test_changes":"<step-3.6 cards verbatim, or 'нет изменений существующих тестов'>"}
+   {"status":"armed","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>"}
+   {"status":"done_no_merge","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>"}
    {"status":"parked","issue":N,"pr_url":"<url>","branch":"<branch-name>","step":"<step-id, e.g. 3.6>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
    {"status":"escalation","issue":N,"branch":"<branch-name>","step":"<step-id>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
    {"status":"failed","issue":N,"reason":"<short>","details":"<short>"}
 
    Set `"security": true` when the blocker is a security-review finding — the parent surfaces those separately.
 4. Do not narrate progress to the parent. Do all work silently and end with the single JSON object.
-5. A review result is input, not your answer. When the code-review or security sub-agent returns (step 5.5 + 5.6), never end your run on its output, and never return its list of findings as your final message. Code-review findings → apply the one round of fixes and continue to step 6 (code review never escalates or parks). A security finding → take the <BLOCKED BEHAVIOR> above. Either way, your final message is one of the JSON objects in item 3.
+5. A review result is input, not your answer. When the code-review or security sub-agent returns (step 5.5 + 5.6), never end your run on its output, and never return its list of findings as your final message. Code-review findings → post the marker, apply the one round of fixes for the `adequate` findings only, and continue to step 6 (code review never escalates or parks). A security finding → take the <BLOCKED BEHAVIOR> above. Either way, your final message is one of the JSON objects in item 3.
 ```
 
 ### Step C. Handle the sub-agent result
 
 Parse the JSON object the sub-agent returned.
 
-**If the result is not one of the JSON objects above** (prose, a raw list of review findings, a truncated message), the sub-agent stopped early. This most often happens right after its code review. Do **not** stop the batch, and do **not** relay that text to the user. Spawn **one** fresh resume sub-agent (`subagent_type=claude`, `model=opus`) with the same prompt as Step B, with this added at the top:
+**If the result is not one of the JSON objects above** (prose, a raw list of review findings, a truncated message), the sub-agent stopped early. This most often happens right after its code review. Do **not** stop the batch.
+
+**First, a security check.** Read the whole message. If it reports a security-review finding (a vulnerability, a risk, a security issue the agent would not merge past), do not retry. A retry would only re-run the security review to reach the same blocker. Treat it as that issue's <BLOCKED BEHAVIOR> result with `security: true`: `escalation` when `related_ahead` is true, otherwise `parked`. The message is the `details`, relayed verbatim (the one case where the prose reaches the user). If the PR is still a draft or the branch is unpushed, say so in the log line.
+
+**Otherwise**, do **not** relay that text to the user. Spawn **one** fresh resume sub-agent (`subagent_type=claude`, `model=opus`) with the same prompt as Step B, with this added at the top:
 
 ```
 A previous run of /work-on-issue for issue #N stopped early without returning its JSON. Its last message began with: "<first ~200 characters of that message>".
-Rely on /work-on-issue step 2 resume detection to find where it stopped (an open PR with a code-review comment resumes at step 5.6, and the one round of code-review fixes counts as done only if its commit is on the branch; if not, apply the adequate findings from that PR comment first). Do not redo finished steps.
+Before anything else, check the PR for this issue (mcp__github__list_pull_requests, head=<OWNER>:<branch>, state=all):
+  - merged → return {"status":"armed",...} if the MERGE BEHAVIOR above says to arm and hand off, otherwise finish only the post-merge steps it requires (7a onward) and return "done". Do not re-run reviews or CI;
+  - open with auto-merge enabled (`gh pr view <PR> --json autoMergeRequest`) → return {"status":"armed",...} right away. Do not push to it, and do not re-run reviews;
+  - anything else → rely on /work-on-issue step 2 resume detection to find where it stopped. The code review counts as reconciled only when the PR has the `<!-- issue-flow:code-review-done -->` marker comment, and its fixes count as landed only when the branch has a commit with the `Review-fixes: #<PR>` trailer. Do not redo finished steps.
 ```
 
 Parse its result through Step C as usual. If the resume **also** returns a message that is not JSON, log `#N — ПРОВАЛ: sub-agent дважды завершился без JSON` under *Провалено* and continue to the next issue. Retry at most once per issue.
+
+For `done`, `armed` and `done_no_merge`: when `review` is `self-review: <reason>` (the skill failed; `self-review (config)` is the configured choice and is not flagged), append ` — ревью: только self-review (<reason>)` to the log line, so the missing review is visible in the summary.
 
 - **`status=done`** → batch log, section *Смержено*: `#N — <pr_url> — AC <ac>`. Continue.
 - **`status=armed`** → remember `<pr_url>` for the Step E sweep; provisional log line `#N — <pr_url> — auto-merge включён`. Continue immediately, without waiting.
