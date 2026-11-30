@@ -29,7 +29,9 @@ try {
 }
 
 const SPEC = /^@spec-(\d+)-((?:AC|RISK|EDGE|INV)-\d+)$/;
-const GHERKIN = new Set(['given', 'when', 'then', 'and', 'but', '*']);
+// Hook steps (Before/After) are marked hidden by the cucumber JSON reporter. Everything else is a Gherkin step,
+// in whatever language the feature is written (Дано/Когда/Тогда count the same as Given/When/Then).
+const isHook = (s) => s.hidden === true || /^(before|after)$/i.test(String(s.keyword ?? '').trim());
 const onlyIssue = opt('--issue')?.replace(/^#/, ''); // accept both 12 and #12
 
 const scenarios = [];
@@ -38,11 +40,11 @@ for (const f of features) {
   for (const el of f.elements ?? []) {
     if (el.type === 'background') continue;
     const tags = [...new Set([...featureTags, ...(el.tags ?? []).map((t) => t.name)])];
-    const steps = (el.steps ?? []).filter((s) => GHERKIN.has(String(s.keyword ?? '').trim().toLowerCase()));
+    const steps = (el.steps ?? []).filter((s) => !isHook(s));
     const all = el.steps ?? [];
     const failed = all.some((s) => s.result?.status === 'failed');
     const notRun = all.some((s) => ['undefined', 'pending', 'ambiguous'].includes(s.result?.status));
-    const status = failed ? 'failed' : notRun ? 'not run' : steps.every((s) => s.result?.status === 'passed') ? 'passed' : 'skipped';
+    const status = failed ? 'failed' : notRun ? 'not run' : steps.length > 0 && steps.every((s) => s.result?.status === 'passed') ? 'passed' : 'skipped';
     scenarios.push({
       name: el.name,
       where: `${f.uri}:${el.line}`,

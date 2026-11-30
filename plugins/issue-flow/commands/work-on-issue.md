@@ -418,7 +418,7 @@ node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
 - **All green** → keep `$RUN` and `trace.md` for the PR body (step 5).
 - **A scenario of this issue is red** → the implementation is not done. Fix the code, never the scenario (step 3, rule 3).
 - **Any other scenario is red** → a regression this branch caused, unless the scenario is listed in `## Changes scenarios`, in which case the author already rewrote it. Fix the code. If the red scenario pins behavior that this issue really must change, and the issue does not say so, that is an AC/spec ambiguity fork (Mode): ask whether to add it to `## Changes scenarios`. If yes, update the issue, and the **author** rewrites the scenario.
-- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`) → pre-existing. Do not fix it here. Note it in the PR body, and continue.
+- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`, then run with `BDD_FRESH_SERVER=1 BDD_PORT=<a free port>` so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Do not fix it here. Note it in the PR body, and continue.
 
 The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-regression evidence is produced at `/push-to-prod`.
 

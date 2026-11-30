@@ -93,7 +93,7 @@ issue #12  AC-4: Given an empty album, when I upload 3 photos, then it shows the
         └─ HTML report: a screenshot under the Given, the When and the Then
              └─ bdd-trace.mjs: | #12 AC-4 | Uploading photos… | upload.feature:14 | ✅ passed |
                   ├─ PR / report comment (local run, this issue's areas)
-                  └─ release PR ## Regression + zip on the `regression-<date>-<sha>` prerelease (full run, published)
+                  └─ release PR ## Regression + zip on the `regression-<sha7>` prerelease (full run, published)
 ```
 
 When an issue changes behavior a scenario pins, it says so under `## Changes scenarios`. The author rewrites

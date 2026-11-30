@@ -270,7 +270,7 @@ report, plus `bdd-trace.mjs`'s requirement → scenario → result table, is the
 | When | What runs | Where the evidence goes |
 |---|---|---|
 | `/work-on-issue` (each PR) | this issue's scenarios + the areas it touches (`BDD_PR_SCOPE`), locally | `BDD_DIR/bdd-reports/pr-<N>-<sha>/` (local), summary in the PR and the report comment |
-| `/push-to-prod` (each release) | the **full** regression against the deployed dev env (`BDD_RELEASE_TARGET`); red blocks the release | zip on a GitHub prerelease `regression-<date>-<sha>` (`BDD_PUBLISH`), linked from the release PR |
+| `/push-to-prod` (each release) | the **full** regression against the deployed dev env (`BDD_RELEASE_TARGET`); red blocks the release | zip on a GitHub prerelease `regression-<sha7>` (`BDD_PUBLISH`), linked from the release PR |
 | `/regress` (on demand) | all / an area / an issue / a tag expression, local or dev | local |
 | `/bdd-backfill <area>` | pins existing behavior of an area after your sign-off, through an issue + PR | local + PR |
 

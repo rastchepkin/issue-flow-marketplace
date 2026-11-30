@@ -125,7 +125,7 @@
 - BDD_REPORT_DIR: bdd-reports   <!-- relative to BDD_DIR, gitignored; each run writes <BDD_REPORT_DIR>/<run-id>/ -->
 - BDD_PR_SCOPE: affected     <!-- affected = this issue's scenarios + every scenario in the areas it touches; full = everything -->
 - BDD_RELEASE_TARGET: dev    <!-- dev = the deployed DEV_BRANCH at DEPLOY_DEV_BASE_URL (what is about to ship); local = app started locally from DEV_BRANCH -->
-- BDD_PUBLISH: release-asset <!-- release-asset = zip the release run's report onto a GitHub *prerelease* `regression-<date>-<sha7>` (free, permanent,
+- BDD_PUBLISH: release-asset <!-- release-asset = zip the release run's report onto a GitHub *prerelease* `regression-<sha7>` (free, permanent,
                                   tied to the shipped commit); none = keep it local only -->
 
 ## Spec Kit (optional; /issue-flow:spec-to-issues, and epic handling in /work-on-issue and /batch-work)
