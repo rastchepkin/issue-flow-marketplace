@@ -94,6 +94,20 @@ Copy from `templates/` into the repo (merge where a file exists):
    tooling allow-entries to the Phase-2 commands; keep the git + `mcp__github__*` entries.
 4. **CLAUDE.md** → merge `CLAUDE.snippet.md`'s sections into the repo's `CLAUDE.md` (create if absent).
    The snippet points at `.claude/flow.config.md` for the moving parts, so little to substitute.
+5. **`.issue-flow/`** — the flow's own working directory in the repo:
+   - copy `templates/spec-trace.mjs` → `.issue-flow/spec-trace.mjs` and commit it. `/work-on-issue` step 3.9
+     runs it (`Bash(node .issue-flow/spec-trace.mjs:*)` in the settings). If you adapt the test pathspecs of
+     step 3.6 to this project, edit the `TESTS` array at the top of the script the same way;
+   - add these two lines to the repo's `.gitignore`:
+     ```
+     .issue-flow/scratch/
+     .issue-flow/worktrees/
+     ```
+     `scratch/` holds the issue body step 3.9 reads. `worktrees/` holds the clean `DEV_BRANCH` worktrees the
+     BDD steps create (`/work-on-issue` 3.5b, `/push-to-prod` 3.5 `local`). Both stay inside the project, so
+     working there needs no extra permission and no `permissions.additionalDirectories` entry. If the
+     project's test runner scans dot-directories (Jest, Vitest), exclude `.issue-flow/` from it, so a
+     worktree that exists during a BDD run is never collected as tests.
 
 ## Phase 6 — GitHub-side wiring (needs `gh` + admin on the repo)
 
@@ -207,14 +221,19 @@ and never live in the marketplace. For a **non-Dokploy** platform, write a proje
 `verify-deploy` runs unattended as a sub-agent, so pre-approve what it calls, or it stalls on a prompt
 nobody answers. Merge these into `.claude/settings.json` (`allow`, then `deny`). The deny entries are the
 Dokploy tools that echo runtime secrets. The command never calls them, and the rules make sure of it.
-With `PLAYWRIGHT_ENABLED: true`, replace `<PLAYWRIGHT_BASE_URL_ENV>` in the export rule with the variable's
-name from flow.config (e.g. `Bash(export PLAYWRIGHT_BASE_URL=:*)`); otherwise drop that rule:
+The `curl` and `export` rules are pinned to the exact command text, so that `curl` can only reach your own
+endpoints: replace every `<…>` placeholder with its value from flow.config, and write one copy of each rule
+per environment (`<ENV>` = `DEV`, then `PROD`). For example
+`Bash(curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors https://api.example.com/api/health/)`.
+Drop the logs rule when `LOGS_ENDPOINT_PATH` is `none`, and the export rule unless `PLAYWRIGHT_ENABLED: true`.
+`Bash(sleep 30)` is the 30-second background wait between deploy polls (foreground `sleep` is blocked):
 
 ```json
 "allow": [
-  "Bash(curl -fsSL:*)",
-  "Bash(curl -s -H \"X-Logs-Token:*)",
-  "Bash(export <PLAYWRIGHT_BASE_URL_ENV>=:*)",
+  "Bash(curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors <DEPLOY_<ENV>_HEALTH_URL>)",
+  "Bash(curl -s -H \"X-Logs-Token: $<LOGS_TOKEN_ENV>\" \"<DEPLOY_<ENV>_BASE_URL><LOGS_ENDPOINT_PATH>?tail=200&level=ERROR\")",
+  "Bash(export <PLAYWRIGHT_BASE_URL_ENV>=<DEPLOY_<ENV>_BASE_URL>)",
+  "Bash(sleep 30)",
   "mcp__dokploy__project-all",
   "mcp__dokploy__deployment-all",
   "mcp__dokploy__application-readLogs"

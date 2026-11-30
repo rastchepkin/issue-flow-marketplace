@@ -86,11 +86,12 @@ git switch -c test/<issue>-backfill-<area> origin/<DEV_BRANCH>
 - Write the final `.feature` files under `features/<area>/`, with `@area-<area>` on the Feature line and `@backfill` on every pinned scenario. Add step definitions to `features/steps/<area>.steps.ts`, reusing existing steps first and importing Given/When/Then from `fixtures.ts`.
 - **Touch no application code.** If a scenario needs a `data-testid` that does not exist, prefer a role, label or text locator. If none works, leave the scenario out, and list it in the PR as "needs a testid", with the element named.
 - Run the area until **all pinned scenarios are green**, three times in a row, to catch flakiness. A flaky scenario does not land. Fix the step definition (waits, data isolation), or drop the scenario and say so.
+  First run `git rev-parse --short HEAD` as its own call and note the short SHA as `<sha7>`. Then:
   ```bash
-  RUN=backfill-<area>-$(git rev-parse --short HEAD)
+  RUN=backfill-<area>-<sha7>
   export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
   <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "@area-<area>" --repeat-each 3
-  node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Backfill <area> ($RUN)" --evidence "$BDD_REPORT_DIR/index.html (local)" > $BDD_REPORT_DIR/trace.md
+  node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Backfill <area> ($RUN)" --evidence "$BDD_REPORT_DIR/index.html (local)" --out $BDD_REPORT_DIR/trace.md
   ```
 - Commit as `test(bdd): backfill <area> (#<issue>)`, add only `features/` paths, and push.
 - Open the PR with `mcp__github__create_pull_request` (base `DEV_BRANCH`). Body: `Closes #<issue>`; the scenario list (from trace.md: "Scenarios without a requirement tag" for this area); `BDD evidence: local run <RUN>, <n>/<n> green ×3`; scenarios left out and why; bug candidates.

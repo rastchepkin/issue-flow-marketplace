@@ -153,12 +153,14 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │   ├── flow.config.example.md               → becomes the project's .claude/flow.config.md (the only per-project coupling)
 │   ├── CLAUDE.snippet.md                    → merge into the project's CLAUDE.md
 │   ├── bdd/                                 → BDD_DIR: playwright.bdd.config.ts, bdd-trace.mjs, features/{CONVENTIONS.md,steps/fixtures.ts}
+│   ├── spec-trace.mjs                       → .issue-flow/spec-trace.mjs: the step-3.9 traceability gate
 │   ├── speckit/spec-template.md             → .specify/templates/overrides/ (only if the project uses Spec Kit)
 │   ├── github/                              → copy into the project's .github/ (issue + PR templates, ci.example.yml)
 │   ├── github.mcp.json                      → merge the github server into the project's .mcp.json
 │   └── settings.example.json                → merge into the project's .claude/settings.json
 ├── docs/GITHUB-SETUP.md                     ← the GitHub side, by hand: branches, labels, CI, auto-merge, board
 ├── scripts/check-permissions.mjs            ← CI check: every command the flow runs is pre-approved, none is denied
+├── scripts/check-permissions.test.mjs       ← regression tests for that checker (CI runs them too)
 ├── README.md                                ← you are here
 └── APPLY.md                                 ← runbook: the same setup, written for the agent to execute
 ```
@@ -179,12 +181,18 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
    `/plugin marketplace update issue-flow-marketplace` in each project.
    Run `node scripts/check-permissions.mjs` before pushing (CI runs it on every PR). It fails when a
    command calls a tool or shell command that `templates/settings.example.json` does not pre-approve, or
-   one that a deny rule blocks. An unattended run would stall or fail on exactly those. It checks
-   ```bash blocks and commands written inline in prose. It also checks that no block reads a shell
-   variable that only an earlier block sets, since each Bash call starts a fresh shell. A
-   `VAR=value cmd` prefix fails the allow check, because Claude Code does not strip it before matching.
-   Put the variable on its own `export` line instead. Mark a line `<!-- permission: prompts -->` when a
-   prompt there is intended.
+   one that a deny rule blocks. An unattended run would stall or fail on exactly those. It parses every
+   shell block (```bash, sh, shell, zsh, console) as a whole, with quotes, heredocs and line continuations,
+   and checks each simple command on its own, using Claude Code's rule semantics (`Bash(x:*)` needs a word
+   boundary after `x`; `Bash(x*)` is a raw prefix). It also checks commands written inline in prose. It
+   flags what prompts even with a matching rule: `$( … )` and backtick substitutions, calls to a shell
+   function the block defines, redirects to a variable, `~`, absolute, glob or `../` path, `sed -i` /
+   `sort -o`, and `cd` out of the project. Run a substitution's command as its own call and paste its
+   output; write files inside the project with a literal path or a script's `--out`. It also checks that
+   no block reads a shell variable that only an earlier block sets, since each Bash call starts a fresh
+   shell. A `VAR=value cmd` prefix fails the allow check, because Claude Code does not strip it before
+   matching. Put the variable on its own `export` line instead. PowerShell blocks fail (no PowerShell
+   rules). Mark a line `<!-- permission: prompts -->` when a prompt there is intended.
 
 See **[docs/GITHUB-SETUP.md](docs/GITHUB-SETUP.md)** if you want to do the GitHub side by hand
 (branches, labels, CI, branch protection + auto-merge, the board), or `APPLY.md` for the same ground

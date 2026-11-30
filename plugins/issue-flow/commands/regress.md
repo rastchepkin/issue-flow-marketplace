@@ -23,15 +23,15 @@ Read **`.claude/flow.config.md`**: `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CM
 
 ## Steps
 
-1. **Run.**
+1. **Run.** First run `date +%Y%m%d-%H%M` as its own call and note what it prints as `<stamp>`. Then:
    ```bash
    cd <BDD_DIR>
-   RUN=adhoc-$(date +%Y%m%d-%H%M)-<scope-slug>
+   RUN=adhoc-<stamp>-<scope-slug>
    export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
    export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>          # -target dev only
    <BDD_GEN_CMD> && <BDD_TEST_CMD> [--grep "<expression>"]
    node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Regression — $RUN" \
-     --evidence "$BDD_REPORT_DIR/index.html" > $BDD_REPORT_DIR/trace.md
+     --evidence "$BDD_REPORT_DIR/index.html" --out $BDD_REPORT_DIR/trace.md
    ```
    A full run can take a while. Run it in the foreground with a long timeout, and do not poll a background task for it. If the run itself breaks (the app does not start, the URL is unreachable, bddgen reports an undefined step), report that as an infrastructure problem, not as failing scenarios.
 

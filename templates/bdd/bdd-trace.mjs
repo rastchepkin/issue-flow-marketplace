@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // issue-flow BDD traceability: requirement → scenario → result, from a Cucumber JSON report.
 //
-//   node bdd-trace.mjs <report.json> [--title "<text>"] [--issue <N>] [--evidence "<where the HTML report is>"]
+//   node bdd-trace.mjs <report.json> [--title "<text>"] [--issue <N>] [--evidence "<where the HTML report is>"] [--out <trace.md>]
 //
-// Prints Markdown to stdout. Exit code: 0 when every scenario passed, 1 when any failed or was not run,
+// Prints Markdown to stdout, and with --out also writes it to that file. Use --out, not a shell redirect:
+// `> $BDD_REPORT_DIR/trace.md` targets a shell variable, which makes Claude Code prompt. Exit code: 0 when every scenario passed, 1 when any failed or was not run,
 // 1 also when NO scenario is in scope (an empty report is a broken run, never a green one) and when none
 // of them passed (all skipped proves nothing), 2 on bad input.
 // Requirement tags look like @spec-<issue>-<ID>, where ID is AC-n / RISK-n / EDGE-n / INV-n
 // (e.g. @spec-12-AC-4). A scenario can carry several: every issue that defined or changed it.
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -17,7 +19,7 @@ const opt = (name) => {
 };
 const file = args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
 if (!file) {
-  console.error('usage: node bdd-trace.mjs <report.json> [--title t] [--issue N] [--evidence text]');
+  console.error('usage: node bdd-trace.mjs <report.json> [--title t] [--issue N] [--evidence text] [--out file]');
   process.exit(2);
 }
 
@@ -105,5 +107,15 @@ if (scope.length === 0) {
   out.push('**No scenario passed.** Everything in scope was skipped: nothing was verified, it is not green.', '');
 }
 out.push(`**Summary:** ${scope.length} scenarios — ${count('passed')} passed, ${count('failed')} failed, ${count('not run')} not run, ${count('skipped')} skipped.`);
-console.log(out.join('\n'));
+const md = out.join('\n');
+console.log(md);
+if (opt('--out')) {
+  try {
+    mkdirSync(dirname(opt('--out')), { recursive: true });
+    writeFileSync(opt('--out'), md + '\n');
+  } catch (e) {
+    console.error(`cannot write ${opt('--out')}: ${e.message}`);
+    process.exit(2);
+  }
+}
 process.exit(count('passed') === 0 || count('failed') + count('not run') > 0 ? 1 : 0);
