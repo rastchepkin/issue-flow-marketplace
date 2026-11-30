@@ -13,7 +13,7 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 This command ships in the shared `issue-flow` plugin, so its body is stack-agnostic. The project-specific values live in **`.claude/flow.config.md`** at the repo root. **Read that file before acting** and substitute its values wherever this command shows a placeholder literal:
 
 - branch names → `DEV_BRANCH` / `PROD_BRANCH` (the literals `develop` / `main` in this file are placeholders)
-- gate commands → `TEST_CMD`, `LINT_CMD`, `TYPECHECK_CMD` (literals like `uv run pytest`, `uv run mypy` are placeholders)
+- gate commands → every gate `/issue-flow:work-on-issue` runs: `TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates (`FE_LINT_CMD`, `FE_TYPECHECK_CMD`, `FE_TEST_CMD`, `FE_BUILD_CMD`) when the config has them and they are not `none`. Use the commands exactly as configured; a key that is absent or `none` is skipped
 - e2e location → `E2E_PATH` (skip every e2e instruction if it is `none`)
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
@@ -48,14 +48,20 @@ If `git status` shows uncommitted changes — that is a signal something is off 
 
 ### 2. Gather facts about tests
 
+Run each configured gate, as configured (skip a key that is absent or `none`; run the `FE_*` gates only when the PR touched the frontend):
+
 ```bash
-uv run pytest
-uv run pytest tests/e2e/ -v
-uv run ruff check .
-uv run mypy --strict src
+<TEST_CMD>
+<LINT_CMD>
+<FORMAT_CMD>
+<TYPECHECK_CMD>
+<FE_LINT_CMD>
+<FE_TYPECHECK_CMD>
+<FE_TEST_CMD>
+<FE_BUILD_CMD>
 ```
 
-A separate `tests/e2e/` run is needed to capture e2e coverage in the report (number passed and which tests were added/updated). If the PR diff has no new/changed files under `tests/e2e/` — note in the report "E2E not applicable: <reason>" referencing the heuristic from `/work-on-issue` (step 3.5).
+Unless `E2E_PATH` is `none`, also run the e2e suite under `E2E_PATH` on its own (with a Python test runner, `TEST_CMD` followed by the `E2E_PATH` directory). The separate run captures e2e coverage for the report (number passed and which tests were added/updated). If the PR diff has no new/changed files under `E2E_PATH` — note in the report "E2E not applicable: <reason>" referencing the heuristic from `/work-on-issue` (step 3.5).
 
 If anything is red — **do not post the report**. Notify the user and stop. (In normal flow `/work-on-issue` has already run this to green before merge, so red tests here are an anomaly.)
 
@@ -83,10 +89,14 @@ Structure (English, 5 sections):
 - `path/to/other.py` (+X, −Y) — <why>
 
 ## Tests
-- `uv run pytest`: ✅ <N passed>
-- `uv run pytest tests/e2e/`: ✅ <M passed> — <added `test_<feature>_e2e.py` / updated `test_<existing>_e2e.py` / E2E not applicable: <reason>>
-- `uv run ruff check .`: ✅
-- `uv run mypy --strict src`: ✅
+<one line per gate that ran, with the command exactly as configured in `.claude/flow.config.md`:>
+- `<TEST_CMD>`: ✅ <N passed>
+- e2e (`<E2E_PATH>`): ✅ <M passed> — <added `test_<feature>_e2e.py` / updated `test_<existing>_e2e.py` / E2E not applicable: <reason>>
+- `<LINT_CMD>`: ✅
+- `<FORMAT_CMD>`: ✅
+- `<TYPECHECK_CMD>`: ✅
+- `<FE_…_CMD>`: ✅ <one line per FE gate that ran>
+
 - AC coverage: <which AC are closed, which explicitly remain>
 - Traceability: <"no verification spec on this issue" OR copy the matrix, the mutation line and the spec gaps from the PR body's "Traceability" section verbatim. It is the durable record that each requirement, risk, edge case and invariant has a test the implementer did not write>
   Spec gaps listed there also go under **Remaining** below: each one is either code nobody asked for or a missing requirement, and the user decides which.
@@ -118,7 +128,7 @@ Return to the user the URL of the posted comment.
 Only on real anomalies:
 
 - uncommitted changes in `git status`;
-- red `pytest`/`ruff`/`mypy`;
+- any configured gate red;
 - no commits found related to the issue (nothing to describe);
 - AC of the issue clearly not closed, but the PR is already merged (user decision needed — open follow-up or finish here).
 
@@ -127,7 +137,7 @@ In the normal case — publish immediately and return the URL.
 ## Forbidden
 
 - Exactly **one** comment per invocation — do not split into several.
-- Do not publish a report if `pytest`/`ruff`/`mypy` are red or there are out-of-scope uncommitted changes.
+- Do not publish a report if any configured gate is red or there are out-of-scope uncommitted changes.
 - Do not use `gh issue comment` — only `mcp__github__add_issue_comment`.
 - Do not create files in `.claude/plans/`, `notes/` (for an active task). The report lives **only** in the issue comment.
 - Do not show a preview before publishing — this is an autonomous command.

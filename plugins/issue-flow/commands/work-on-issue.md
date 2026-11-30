@@ -73,13 +73,16 @@ mcp__github__issue_read(method=get, owner=<OWNER>, repo=<REPO>, issue_number=$AR
 mcp__github__issue_read(method=get_comments, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
 ```
 
-Study **body + all comments** — they may contain scope refinement, AC changes, or intermediate decisions. From labels infer `<type>` for the branch: `feat` (label `type:feature`) or `fix` (label `type:bug`).
+Study **body + all comments** — they may contain scope refinement, AC changes, or intermediate decisions. From labels infer `<type>` for the branch: `fix` when the issue carries `type:bug`, otherwise `feat` (label `type:feature`, or no type label at all). `<type>` is always one of these two, which is what step 2's branch lookup searches for.
 
 **Check the issue is actually open.** GitHub records *why* an issue closed in `state_reason`:
 
 - `state: open` → proceed normally.
 - `state: closed`, `state_reason: not_planned` → the issue was **cancelled**: someone decided it is no longer worth doing. Stop and ask the user whether to reopen it before doing anything else; quote the closing comment if there is one. Never silently work a cancelled issue — that is the one case where the board and the issue agree the work should not happen.
-- `state: closed`, `state_reason: completed` → already done. Say so and stop, unless the user is explicitly asking for follow-up work (then the right move is a new issue, not this one).
+- `state: closed`, `state_reason: completed` → **not necessarily finished.** This flow closes the issue itself at step 7a, *before* the report (step 8), and `/issue-flow:batch-work`'s sweep closes the issue of an auto-merged PR that never got its report. So a closed issue can still owe a report, the epic check (8.2) or the deploy check (8.5). Skip step 1.5 (never move a closed issue's card back to In Progress) and run step 2's branch/PR lookup first:
+  - a **merged** PR for the issue → the step-2 resume table decides (no `## What was done` report → step 8; report present → the post-report checks in that row);
+  - **no branch and no PR** for the issue → it was closed some other way and there is nothing for this flow to do. Say so and stop. If the user wants follow-up work, the right move is a new issue, not this one;
+  - an **open** PR, or a branch with unmerged work, on a completed issue → contradictory state. Stop and ask: reopen the issue and continue, or drop the work.
 
 **Epics are not worked directly.** If the issue carries `EPIC_LABEL` (default `type:epic`), it is a feature created by `/issue-flow:spec-to-issues`, and the work lives in its sub-issues. List them with `mcp__github__issue_read(method=get_sub_issues, …)`, tell the user in one line which are still open, suggest `/issue-flow:batch-work <EPIC>` (it expands to the open sub-issues in order), and stop.
 
@@ -92,7 +95,7 @@ git ls-tree -r --name-only origin/<DEV_BRANCH> -- <SPEC_DIR>/spec.md | grep -q .
 
 If it is not there, stop and say so in one line: the spec PR (`docs/spec-…` branch, opened by `/issue-flow:spec-to-issues`) has not merged yet. Also check the `## Dependencies` section: a `Blocked by #<M>` whose issue is still open is a stop as well. Name it, and suggest working `#<M>` first. The issue body remains the contract. When it and the design docs disagree, the issue wins and the disagreement goes into the PR body.
 
-While reading the comments, note whether a **`/report` comment already exists** (a comment whose body starts with `## What was done`) — step 2 needs that signal.
+While reading the comments, note whether a **`/report` comment already exists** (a comment whose body starts with `## What was done`), and whether a **deploy-verified marker** exists (a comment containing `<!-- issue-flow:deploy-verified -->`, posted by step 8.5) — step 2 needs both signals.
 
 Send the user **one short message** (3–6 lines): task, AC, approach, affected files. This is a notification, **not** a confirmation request — go straight to step 1.5. On a **resume** (step 2 finds existing work), replace it with one line saying where you are picking up.
 
@@ -164,10 +167,11 @@ Combine that with the report-comment signal from step 1 and re-enter at the matc
 |---|---|
 | no remote **and no local** branch, no PR | **step 2** below — create the branch |
 | remote or local-only branch, no PR | checkout the branch; **step 3.0** if the spec applies and the branch has no `test(spec):` commit yet (a spec already written to the issue by 3.0a is reused, not redrafted). If a `test(char):` commit exists, resume 3.0c at the first missing commit: seam `refactor:`, then the second `test(spec):`. Else **step 3** — finish the work |
-| PR **open**, no code-review marker on it | **step 5.5**. If the code-review skill already posted its own comment, 5.5 reconciles that comment instead of re-running the review (see "On a resume" there) |
+| PR **open and draft** (a parked PR: `/issue-flow:batch-work` parks unfinished work as a draft whose body says why it is parked) | the work is **not finished** and none of its gates has run. First check that the reason it was parked is resolved (the issue or its comments now answer the question, or the user's message does). If not, stop and ask that question again. Otherwise checkout the branch and re-enter exactly as the "branch, no PR" row above says (**step 3.0** or **step 3**), and run every step from there, including the gates 3.6–3.9. Step 4 pushes to the same branch, and step 5 **reuses this PR** instead of creating one (see step 5) |
+| PR **open** (not draft), no code-review marker on it | **step 5.5**. If the code-review skill already posted its own comment, 5.5 reconciles that comment instead of re-running the review (see "On a resume" there) |
 | PR **open**, code-review marker present | **step 5.5 + 5.6, resume path**: finish the one round of fixes if the marker lists any and their commit is missing, then the security review, then step 6. The security review always re-runs on resume: it leaves no artifact to detect, and re-running a hard gate is the safe direction |
 | PR **merged**, no `/report` comment on the issue | **step 7a** (close the issue if still open), then **step 8** |
-| PR **merged**, `/report` comment present | **step 7a** if the issue is still open; otherwise nothing to do — tell the user in one line and exit |
+| PR **merged**, `/report` comment present | **step 7a** if the issue is still open. Then **step 8.2** (idempotent: it closes the epic only if every story is closed, and a closed epic is skipped), and **step 8.5** when `DEPLOY_VERIFY` is not `none` and the issue has no deploy-verified marker. The session may have died after the report and before those steps. Then tell the user in one line and exit |
 | PR **closed without merging** (`state: closed`, `merged_at` empty), and no open or merged PR for the issue | stop and ask. Someone closed it on purpose, or by accident. Do not open a second PR on your own. Offer three options: reopen the PR and continue from its state, open a new PR from the branch, or drop the work. Quote the last PR comment if there is one |
 | issue **cancelled** (closed as `not_planned`) but a branch/PR exists | stop and ask. The work was abandoned after it started, so the open PR is now litter: offer to close the PR (leaving the branch — deleting it is the user's call). Do not merge and do not report. |
 
@@ -287,7 +291,7 @@ BDD regression. Read <BDD_DIR>/features/CONVENTIONS.md first and follow it. Each
 - Drive the UI the way a user does, or use `@api` + `request` when the behavior has no UI. Reuse step definitions in features/steps/ first. New steps go into the area's steps file and import Given/When/Then from features/steps/fixtures.ts, which attaches a screenshot to every step.
 - Locators: role, label or visible text first. If you need a `data-testid` that does not exist yet, use it anyway and list it under `testids`. The implementer will add exactly those.
 - The issue's `## Changes scenarios`: rewrite exactly those scenarios to the new behavior, keep their existing tags, add this issue's tag, and list them under `changed_scenarios`. Touch no other existing scenario.
-- Red check: `cd <BDD_DIR> && <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "@spec-<N>-"`. Each new or changed scenario must fail for the right reason: a missing element or a wrong outcome, not an undefined step or a syntax error.
+- Red check, in a subshell so the shell stays at the repository root: `( cd <BDD_DIR> && <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "@spec-<N>-" )`. Each new or changed scenario must fail for the right reason: a missing element or a wrong outcome, not an undefined step or a syntax error.
 
 Rules:
 1. Cover every ID in the issue: AC-*, RISK-*, EDGE-*, INV-*, except items marked `(manual: …)`.
@@ -427,21 +431,23 @@ Run the regression locally, with the app started by the config's `webServer`, so
 - `affected` (default): this issue's scenarios, plus every scenario in the areas it touches. The areas are the `@area-*` tags of every `.feature` file changed on this branch, plus the areas whose step definitions or screens the source diff touches. Grep expression: `@spec-<N>-|@area-<a1>|@area-<a2>…`.
 - `full`: everything (no `--grep`).
 
-First run `git rev-parse --short HEAD` as its own call and note the short SHA it prints as `<sha7>`. Then:
+First run `git rev-parse --short HEAD` as its own call and note the short SHA it prints as `<sha7>`. Then run the block below from the repository root. The parentheses make it a subshell: the `cd` must not outlive this call. In the main session a plain `cd` persists into every later Bash call, and steps 3.6 and 3.9 then run from `<BDD_DIR>` and silently see the wrong tree.
 
 ```bash
-cd <BDD_DIR>
-RUN=pr-<N>-<sha7>
-export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
-<BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "<expression>"      # omit --grep for full
-node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
-  --evidence "$BDD_REPORT_DIR/index.html (local)" --out $BDD_REPORT_DIR/trace.md
+(
+  cd <BDD_DIR>
+  RUN=pr-<N>-<sha7>
+  export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
+  <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "<expression>"      # omit --grep for full
+  node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
+    --evidence "$BDD_REPORT_DIR/index.html (local)" --out $BDD_REPORT_DIR/trace.md
+)
 ```
 
 - **All green** → keep `$RUN` and `trace.md` for the PR body (step 5).
 - **A scenario of this issue is red** → the implementation is not done. Fix the code, never the scenario (step 3, rule 3).
 - **Any other scenario is red** → a regression this branch caused, unless the scenario is listed in `## Changes scenarios`, in which case the author already rewrote it. Fix the code. If the red scenario pins behavior that this issue really must change, and the issue does not say so, that is an AC/spec ambiguity fork (Mode): ask whether to add it to `## Changes scenarios`. If yes, update the issue, and the **author** rewrites the scenario.
-- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`. From the repository root: `git worktree add .issue-flow/worktrees/dev-check origin/<DEV_BRANCH>`. The worktree stays inside the project, in a gitignored directory, so working in it needs no extra permission. Install dependencies in it (`npm ci` in its `<BDD_DIR>` and in its app directory; a fresh worktree has no `node_modules`), then run from `.issue-flow/worktrees/dev-check/<BDD_DIR>` with `export BDD_FRESH_SERVER=1 BDD_PORT=<FREE_PORT>` on its own line, so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Remove that worktree from the repository root (`git worktree remove --force .issue-flow/worktrees/dev-check`; the installed dependencies are untracked). Do not fix it here. Note it in the PR body, and continue.
+- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`. From the repository root: `git worktree add .issue-flow/worktrees/dev-check origin/<DEV_BRANCH>`. The worktree stays inside the project, in a gitignored directory, so working in it needs no extra permission. Install dependencies in it without leaving the repository root (`npm ci --prefix .issue-flow/worktrees/dev-check/<BDD_DIR>`, and the same for its app directory; a fresh worktree has no `node_modules`), then run the same subshell block as above with `cd .issue-flow/worktrees/dev-check/<BDD_DIR>` as its first line and `export BDD_FRESH_SERVER=1 BDD_PORT=<FREE_PORT>` on its own line inside it, so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Remove that worktree from the repository root (`git worktree remove --force .issue-flow/worktrees/dev-check`; the installed dependencies are untracked). Do not fix it here. Note it in the PR body, and continue.
 
 The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-regression evidence is produced at `/push-to-prod`.
 
@@ -449,17 +455,17 @@ The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-r
 
 Tests are guardrails. **Adding** new tests never needs approval. **Editing or deleting an existing** test does, because it can silently remove coverage — but requiring a human for every such edit turns the gate into a rubber stamp at any real throughput. So the gate is two layers: a cheap deterministic **deny-list** that always escalates, and an isolated **judge sub-agent** for everything else.
 
-Compute the test diff first (adapt the pathspecs to this project's test layout):
+Run every command in this step from the repository root. Compute the test diff first (adapt the pathspecs to this project's test layout):
 
 ```bash
-TESTS=(':(glob)**/test_*.py' ':(glob)**/*_test.go' ':(glob)**/*.test.*' ':(glob)**/tests/**' ':(glob)**/__tests__/**' ':(glob)**/conftest.py')
+TESTS=(':(top,glob)**/test_*.py' ':(top,glob)**/*_test.go' ':(top,glob)**/*.test.*' ':(top,glob)**/*.spec.*' ':(top,glob)**/tests/**' ':(top,glob)**/__tests__/**' ':(top,glob)**/conftest.py')
 git diff origin/<DEV_BRANCH>... --stat -- "${TESTS[@]}"
 git diff origin/<DEV_BRANCH>...        -- "${TESTS[@]}"
 ```
 
-Keep the `:(glob)` prefix on every pattern. Without it, git's `**/` needs at least one leading directory, so the repo-root `conftest.py`, `tests/helpers.py` and `foo_test.go` would silently fall outside the gate. With `BDD: on`, add `':(glob)<BDD_DIR>/features/**'`. A changed scenario is a changed test.
+Keep the `:(top,glob)` prefix on every pattern. Without `glob`, git's `**/` needs at least one leading directory, so the repo-root `conftest.py`, `tests/helpers.py` and `foo_test.go` would silently fall outside the gate. `top` anchors the pattern at the repository root even if the shell is in a subdirectory. With `BDD: on`, add `':(top,glob)<BDD_DIR>/features/**'`. A changed scenario is a changed test.
 
-If it contains **only additions** — new test files, or new test cases in existing files — the gate does not engage, **except for the spec-lock rule below**, which is checked regardless. Spec files are additions relative to `DEV_BRANCH`, so the additions-only shortcut would miss them. Otherwise commit normally and go to step 4.
+If it contains **only additions** — new test files, or new test cases in existing files — the gate does not engage, **except for the spec-lock rule below**, which is checked regardless. Spec files are additions relative to `DEV_BRANCH`, so the additions-only shortcut would miss them. Otherwise commit normally and **continue to step 3.7**. Steps 3.7 and 3.8 are config-gated and may skip themselves, but step 3.9 is a blocking gate: never jump from here to step 4.
 
 **Spec-lock check** (only when step 3.0 ran):
 
@@ -593,6 +599,8 @@ On the **waiting** path: after "yes" — commit test changes as a **separate** `
 
 If the user refuses (waiting path only) — reconsider the approach: maybe the new behavior should coexist with the old, or the AC is formulated incorrectly.
 
+Once the test changes are committed, **continue to step 3.7**, never straight to step 4: the blocking step-3.9 gate still has to pass.
+
 ### 3.7. Record manual prod steps (config-gated, non-blocking)
 
 **Skip if `PROD_ACTION_LABEL` is blank in `.claude/flow.config.md`.**
@@ -673,7 +681,7 @@ Act on it:
 
 ### 3.9. Traceability check (deterministic, blocking)
 
-**Skip unless** step 3.0 ran. This check uses no model judgment. It is plain text matching, so it cannot be argued with.
+**Skip unless** step 3.0 ran. When it ran, this step is **mandatory before step 4**: step 4 does not start until the script below exits 0, however the run got here (3.6's additions-only path, an auto-accepted or confirmed test change, or a resume). This check uses no model judgment. It is plain text matching, so it cannot be argued with. Run it from the repository root.
 
 The check is the shipped script `.issue-flow/spec-trace.mjs` (installed by APPLY.md Phase 5). It reads the issue body from a file and the test tags from git, and prints the lists. Its scratch file lives in `.issue-flow/scratch/`, which is gitignored, so step 8's `/report` sees no uncommitted changes.
 
@@ -693,6 +701,8 @@ It prints `declared`, `tagged`, `scenarios` (BDD on), `uncovered`, `orphans` and
 
 ### 4. Commit and push
 
+**Precondition:** if step 3.0 ran, step 3.9 has exited 0 on the current tree. If it has not run yet, run it now.
+
 Conventional-style in English (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`). One logically coherent commit per change, not "WIP".
 
 ```bash
@@ -704,6 +714,15 @@ git push -u origin <type>/$ARGUMENTS-<kebab-summary>
 Do not use `git add -A` / `git add .` — uncommitted out-of-scope changes (e.g., local `.claude/settings.json`) may slip in.
 
 ### 5. PR via MCP
+
+**Resuming a parked draft PR** (step 2's draft row): do not create a second PR. Update the existing one with the full body below (drop the "parked" line), then mark it ready for review, because GitHub never merges a draft:
+
+```
+mcp__github__update_pull_request(owner=<OWNER>, repo=<REPO>, pullNumber=<PR>, title=<English title>, body=<see below>, draft=false)
+mcp__github__issue_write(method=update, owner=<OWNER>, repo=<REPO>, issue_number=<PR>, labels=[<the PR's current labels, minus needs-decision>])
+```
+
+The label call is best-effort. Then continue to step 5.5. Otherwise create the PR:
 
 ```
 mcp__github__create_pull_request(
@@ -840,7 +859,18 @@ Return exactly one JSON object as your final message, nothing else:
 
 1. **Security first — it is a hard gate.**
    - `verdict: clean` → continue **immediately** into the code-review fixes and then step 6, in the **same** turn. Do **not** pause, and do **not** post a standalone "security review passed" message and then end your turn — that counts as a wrongful stop. At most note it in one line on the way.
-   - `verdict: findings` → **stop. Do not merge, do not arm auto-merge, do not run `/report`.** If auto-merge is already armed on the PR (an earlier run armed it, or a re-run after a CI fix), disarm it **first**, before anything else: `gh pr merge --disable-auto <PR>`. Otherwise GitHub still merges the flagged PR the moment CI turns green. Then escalate to the user in chat and end the autonomous flow there. The escalation is a **user-facing chat message** in the user's language (currently Russian), plain words, no jargon: for each finding — what the risk is, where, and a one-line suggested fix. Make clear the PR is open but **deliberately not merged**, and that resuming means re-running `/issue-flow:work-on-issue $ARGUMENTS`. Leave the branch and PR as-is — do not close them. A security finding is a **real fork**: the agent does not silently auto-fix security issues and then merge.
+   - `verdict: findings` → first drop the findings the user has **already accepted** (see "Accepted findings" below). If none remain, treat the verdict as `clean`, and say in one line which accepted findings were skipped. Otherwise: **stop. Do not merge, do not arm auto-merge, do not run `/report`.** If auto-merge is already armed on the PR (an earlier run armed it, or a re-run after a CI fix), disarm it **first**, before anything else: `gh pr merge --disable-auto <PR>`. Otherwise GitHub still merges the flagged PR the moment CI turns green. Then escalate to the user in chat and end the autonomous flow there. The escalation is a **user-facing chat message** in the user's language (currently Russian), plain words, no jargon: for each finding — what the risk is, where, and a one-line suggested fix. Make clear the PR is open but **deliberately not merged**, and that resuming means re-running `/issue-flow:work-on-issue $ARGUMENTS` after a fix — or telling you which findings they accept as they are, which you then record as described under "Accepted findings". Leave the branch and PR as-is — do not close them. A security finding is a **real fork**: the agent does not silently auto-fix security issues and then merge.
+
+   **Accepted findings — the security acknowledgment.** The user may decide that a finding is acceptable (a false positive, or a risk they take on). The security review leaves no state, so that decision must be recorded, or every re-run flags the same finding and stops forever. Record it **only** from the user's own explicit decision in this conversation (or, under `/issue-flow:batch-work`, the user's decision that the continuation prompt quotes verbatim). Never create an acknowledgment on your own judgment, from a code-review result, or because a finding looks minor. Post one PR comment with `mcp__github__add_issue_comment` (on the PR number), with `<head-sha>` being the PR's current `head.sha` from `mcp__github__pull_request_read(method=get, …)`:
+
+   ```markdown
+   <!-- issue-flow:security-ack <head-sha> -->
+   **Security findings accepted by the user.**
+   - `<file>` — <risk, as the security review stated it> — accepted: <the user's reason, quoted>
+   User's decision: "<the user's message, verbatim>"
+   ```
+
+   List only the findings the user accepted. A finding the user did not explicitly accept stays a stop. On every security run (first pass, resume, re-run after a fix), read the PR comments (`mcp__github__pull_request_read(method=get_comments, …)`) and collect every comment containing `<!-- issue-flow:security-ack`. A new finding counts as **accepted** when an acknowledgment lists the **same file and the same risk** (the same weakness, even if worded differently or on a moved line). A finding in a file the acknowledgment does not name, or a different kind of risk in the same file, is new: stop as above. When unsure whether two findings are the same, treat it as new. After posting an acknowledgment, continue from where the stop happened: the code-review fixes, then step 6.
 
 2. **Code review is advisory, and its result is never a stop point.** The code-review result is not a finished answer to show the user. It is input for the next step. When the Agent call returns, your **next action is a tool call**: an Edit/Bash for a fix, or the step-6 merge commands. Never a chat message that lists the findings and ends the turn. Stopping here is a **wrongful stop**, and under `/batch-work` it stalls the whole batch. Code review is never a reason to escalate or park the task. Only the security gate above and the forks listed in this command are.
 
@@ -885,11 +915,28 @@ Run it with the Bash tool's `timeout` parameter set to `600000` (10 minutes, the
 gh run view <run-id> --log-failed
 ```
 
+**How to check mergeability.** Green CI does not make a PR mergeable. Read `mcp__github__pull_request_read(method=get, …)` and look at `mergeable` and `mergeable_state`:
+
+- `dirty` (or `mergeable: false`) → a merge conflict with `DEV_BRANCH`. Auto-merge will never fire and a direct merge fails. If auto-merge is armed, disarm it (`gh pr merge --disable-auto <PR>`). Then stop and ask: this is the merge-conflict fork of the Mode section. Do not resolve a conflict that needs a product decision on your own.
+- `behind` → the branch is missing commits that landed on `DEV_BRANCH`, and branch protection requires branches to be up to date. GitHub will not merge it, armed or not. Update it: `mcp__github__update_pull_request_branch(owner=<OWNER>, repo=<REPO>, pullNumber=<PR>)`. That merges `DEV_BRANCH` into the branch on GitHub and re-triggers CI, so wait for the checks again. The new merge commit brings in only code already reviewed on `DEV_BRANCH`, so it needs no new security pass. Your local branch is now behind its remote: run `git pull --ff-only origin <branch>` before any further local commit.
+- `unknown` or empty → GitHub is still computing it. Read once more after the next wait.
+- `clean`, `unstable`, `blocked`, `has_hooks` → no action here. `blocked` while the checks are still running is normal.
+
+Check it **before arming or merging**, and again **after every wait**.
+
 Which path you take depends on `AUTO_MERGE` in `.claude/flow.config.md`.
+
+**Before every CI-fix push** (6a and 6b): a fix for red CI is new code that none of the pre-PR gates has seen. Before you push it, from the repository root:
+
+1. run every configured local gate again (`TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates when the frontend is touched). All green, or keep fixing;
+2. if step 3.0 ran, run the step-3.6 **spec-lock check** (and `git status --porcelain -- <SPEC_FILES>`). Any output is a deny-list hit;
+3. re-run the step-3.6 **existing-test gate** over `origin/<DEV_BRANCH>...HEAD` plus the uncommitted fix, with the same `TESTS` pathspecs, the same deny-list, the same judge, and the same flags.
+
+A hit — a red gate you cannot fix, spec-lock output, a deny-list hit, or a `medium`/`high` verdict without `-bypass` — is a **stop**: leave auto-merge disarmed and ask the user, as step 3.6c says. Never push a CI fix that edits a frozen spec test or quietly weakens an existing test.
 
 #### 6a. `AUTO_MERGE: true` — hand the merge to GitHub (recommended)
 
-Sitting in a poll loop is what makes this flow fragile: in cloud/web sessions the turn goes dormant during the wait, and the merge then never happens until a human pokes the session. GitHub can do the merge itself the moment the required checks pass, with no agent alive:
+Sitting in a poll loop is what makes this flow fragile: in cloud/web sessions the turn goes dormant during the wait, and the merge then never happens until a human pokes the session. GitHub can do the merge itself the moment the required checks pass, with no agent alive. Check mergeability first (see above: `dirty` stops, `behind` gets updated), then arm:
 
 ```bash
 gh pr merge --auto --squash <PR>
@@ -901,15 +948,18 @@ Keep this exact order: flags first, PR number last. The pre-approved permission 
 
 > ⚠️ **Precondition, and it is not optional.** `--auto` only defers the merge if the base branch has **required status checks** configured in branch protection. With none configured, GitHub merges **immediately** — silently bypassing the CI gate. So right after arming it, read the PR once: if it is **already merged** while `CI_CHECK_NAME` is still pending or queued, that misconfiguration just fired. Say so plainly to the user — `auto-merge merged the PR before CI ran — <DEV_BRANCH> has no required status checks in branch protection; fix that before the next run` — and carry on to step 7. The merge cannot be undone, but the user must know the gate is not real.
 
-With auto-merge armed, wait as described above: **one** `gh pr checks <PR> --watch --interval 30` call, so **at most ~10 minutes**. Then read the PR and take whichever branch applies. If the checks passed but the PR is not merged yet, read it once or twice more: GitHub merges within a minute or so of the last green check.
+With auto-merge armed, wait as described above: **one** `gh pr checks <PR> --watch --interval 30` call, so **at most ~10 minutes**. Then read the PR, including its mergeability, and take whichever branch applies. If the checks passed but the PR is not merged yet, read it once or twice more: GitHub merges within a minute or so of the last green check.
 
 - **Merged within the window** → continue to step 7 in the same turn. This is the common case; nothing is lost.
+- **`dirty`** → stop, as "How to check mergeability" says.
+- **Checks green but not merged, `behind`** → update the branch (see above) and wait once more, the same way. If it is still not merged after that, end the turn as in the pending case below.
 - **Still pending after ~10 minutes** → **end the turn cleanly.** Tell the user the PR is armed and will merge itself when CI goes green, and that re-running `/issue-flow:work-on-issue $ARGUMENTS` at any later point picks up at the report (step 2's resume table routes there). Do **not** keep polling, and do **not** offload the wait to a background task.
 - **A check fails** → auto-merge stays armed but will not fire. Read the failing job's logs (`gh run view <run-id> --log-failed`, see above) and fix locally (up to 2–3 iterations). Every CI-fix push is new code that no security review has seen, and an armed PR merges it as soon as CI turns green. So for each iteration, in this order:
   1. `gh pr merge --disable-auto <PR>` — disarm **before** the push;
-  2. commit and `git push` the fix;
-  3. re-run the step-5.6 security sub-agent (same prompt) on the pushed tree. `verdict: findings` → stop as step 5.6 says, and leave auto-merge off;
-  4. `verdict: clean` → re-arm with `gh pr merge --auto --squash <PR>` and re-poll.
+  2. fix locally, then run the "Before every CI-fix push" checks above (local gates, spec-lock, existing-test gate). A hit → stop, auto-merge stays off;
+  3. commit and `git push` the fix;
+  4. re-run the step-5.6 security sub-agent (same prompt) on the pushed tree. `verdict: findings` (after dropping acknowledged ones) → stop as step 5.6 says, and leave auto-merge off;
+  5. `verdict: clean` → check mergeability, re-arm with `gh pr merge --auto --squash <PR>` and re-poll.
 
   If you cannot fix it — stop and ask the user, with auto-merge left disarmed.
 
@@ -921,13 +971,13 @@ Wait as described above until all checks complete: at most two `gh pr checks <PR
 mcp__github__pull_request_read(method=get_status, owner=<OWNER>, repo=<REPO>, pullNumber=<PR>)
 ```
 
-- **All checks success** → merge now:
+- **All checks success** → check mergeability first (`dirty` stops; `behind` → update the branch and wait for the checks again). Then merge:
 
   ```
   mcp__github__merge_pull_request(owner=<OWNER>, repo=<REPO>, pullNumber=<PR>, merge_method=squash)
   ```
 
-- **At least one failure** → read the failing job's logs (`gh run view <run-id> --log-failed`, see above), fix locally (up to 2–3 iterations: commit, push, wait for CI again). After each CI-fix push, re-run the step-5.6 security sub-agent on the pushed tree before you merge: the fix is code the earlier pass never saw. `verdict: findings` → stop as step 5.6 says. If you cannot fix it — stop and ask the user.
+- **At least one failure** → read the failing job's logs (`gh run view <run-id> --log-failed`, see above), fix locally (up to 2–3 iterations: fix, run the "Before every CI-fix push" checks above, commit, push, wait for CI again; a hit in those checks is a stop). After each CI-fix push, re-run the step-5.6 security sub-agent on the pushed tree before you merge: the fix is code the earlier pass never saw. `verdict: findings` → stop as step 5.6 says. If you cannot fix it — stop and ask the user.
 - **Still pending/queued after the second wait** (> 15 minutes) → stop and notify the user. Re-running the command later resumes here.
 
 ### 7. After the merge
@@ -969,7 +1019,7 @@ This is also the step a **resumed** run lands on when the PR merged while the se
 
 ### 8.2. Close the epic when its last story lands (Spec Kit features only)
 
-**Skip unless** the issue has a parent (`mcp__github__issue_read(method=get_parent, …)`) carrying `EPIC_LABEL`.
+**Skip unless** the issue has a parent (`mcp__github__issue_read(method=get_parent, …)`) carrying `EPIC_LABEL`, and that epic is still open. The step is idempotent, so a resumed run (step 2) and `/issue-flow:batch-work`'s sweep may run it again safely.
 
 Read the epic's sub-issues (`method=get_sub_issues`). If every one is closed (as `completed` or `not planned`), close the epic with `mcp__github__issue_write(method=update, …, state=closed, state_reason=completed)` and first post one comment with `mcp__github__add_issue_comment`:
 
@@ -1007,6 +1057,15 @@ Surface the returned **verdict** to the user (one line) in step 9:
 - a success verdict (e.g. `deployed`) → the merge is live; nothing more to do.
 - any other verdict → report it plainly as a deploy issue needing attention. This does **not** reopen the issue or fail the task — the code is merged and reported; the deploy verdict is operational feedback. Best-effort: a subagent error must not block step 9.
 
+Then record that this step ran, so a resumed run (step 2) does not repeat it. Post one issue comment with `mcp__github__add_issue_comment`:
+
+```markdown
+<!-- issue-flow:deploy-verified -->
+Deploy check for `<MERGE_SHA>` on <DEV_BRANCH>: <verdict>.
+```
+
+Post it for every verdict, including a failed one: the comment records that the check ran, not that it passed. Skip it only when the sub-agent itself errored, so a later run tries again.
+
 ### 9. Wrap-up
 
 Return to the user in one message:
@@ -1030,7 +1089,7 @@ If the run instead ended at step 6a's hand-off (PR armed for auto-merge, CI stil
 - Never finish a merged run with the issue still open (step 7a) — the card would never reach **Done**, and `/push-to-prod` would skip its prod steps.
 - Never work an issue closed as `not_planned` without the user reopening it first.
 - Never merge a PR before green CI — including via `--auto` on a branch with no required status checks (see the warning in step 6a).
-- Never merge a PR, or arm auto-merge, while the security review (step 5.6) has an unresolved finding — escalate to the user and stop.
+- Never merge a PR, or arm auto-merge, while the security review (step 5.6) has an unresolved finding — escalate to the user and stop. A finding is resolved only by a fix or by the user's explicit acceptance recorded as a `security-ack` comment (step 5.6). Never post that comment without the user's decision.
 - Never let the step-3.6 deny-list be relaxed by `-bypass`.
 - Never write a secret **value** into the issue, the PR, or a commit — the prod checklist names the variable and where to set it, nothing more.
 - Never pass the implementer's reasoning to the test judge — it must judge from the issue and the diffs alone.
@@ -1040,4 +1099,4 @@ If the run instead ended at step 6a's hand-off (PR armed for auto-merge, CI stil
 - Never edit, delete, skip, or move a frozen spec-test or characterization file, and never author a `test(spec):` or `test(char):` commit yourself. Those subjects are reserved for the spec author, and the spec-lock check trusts them.
 - Never do a seam refactor (step 3.0c) before its characterization tests are committed and green, and never make it bigger than the `seam` the author named.
 - Do not create files in `.claude/plans/`, `notes/` (for an active task), or `*-plan.md` at the repo root.
-- Do not use `gh` CLI for PR/issue operations — only `mcp__github__*`. The scoped exceptions are the project-board mutation (step 1.5), the code-review skill's own PR comment (step 5.5), arming auto-merge (step 6a), and creating a missing `PROD_ACTION_LABEL` (step 3.7).
+- Do not use `gh` CLI for PR/issue operations — only `mcp__github__*`. The scoped exceptions, each because MCP cannot do it, are exactly these: the project-board GraphQL calls (step 1.5); creating a missing `PROD_ACTION_LABEL` with `gh label create` (step 3.7); the code-review skill's own PR comment and its `gh pr diff` fallback (step 5.5); arming and disarming auto-merge with `gh pr merge --auto` and `gh pr merge --disable-auto` (steps 5.6, 6, 6a); waiting for and reading CI with `gh pr checks` and `gh run view` (step 6); and reading whether auto-merge is armed with `gh pr view` (a `/issue-flow:batch-work` resume). Never a bare `gh pr merge <PR>`.

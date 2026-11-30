@@ -54,7 +54,7 @@ Behavior depends on the flag parsed in Arguments.
 
 Goal: let a non-engineer (a manager) shape and approve the change before it becomes an issue.
 
-**0.1. UX exploration when the frontend is involved.** Decide whether the task plausibly changes something the user sees or interacts with — a new/changed screen, control, flow, state, or visual. If yes **and** the project actually has a frontend (its `FE_*` gates in `.claude/flow.config.md` are not `none`), run **`/issue-flow:ux-explore`** on the task first and carry its outcome (chosen UI element, placement, states, flow) into the discussion and into the issue's "Proposed solution". For backend-only / config / docs tasks, skip UX.
+**0.1. UX exploration when the frontend is involved.** Decide whether the task plausibly changes something the user sees or interacts with — a new/changed screen, control, flow, state, or visual. If yes **and** the project actually has a frontend (its `FE_*` gates are present in `.claude/flow.config.md` and not `none`; a project without a frontend deletes that block, so an absent `FE_*` block means no frontend, the same as `none`), run **`/issue-flow:ux-explore`** on the task first and carry its outcome (chosen UI element, placement, states, flow) into the discussion and into the issue's "Proposed solution". For backend-only / config / docs tasks, skip UX.
 
 **0.2. Discuss the change.** Talk it through with the user in `USER_LANGUAGE`: confirm the goal, scope, edge cases, and what is explicitly out of scope. Ask the 1–3 clarifying questions you would otherwise defer. Surface duplicate/overlap findings here if step 3's context-gathering (which you may do early) turns any up.
 
