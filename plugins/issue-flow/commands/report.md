@@ -28,13 +28,20 @@ It is also the tail of a **resumed** run: when a session ends while CI is still 
 
 ```bash
 git status
-git log origin/develop --oneline -20
-git log --grep="#$ARGUMENTS" --oneline -20
+git fetch origin develop
 ```
 
-Find the commit(s) related to the task (via `Closes #$ARGUMENTS` in the squash commit, or via branch prefix). For them, gather:
+Find the task's change **from its PR, not from commit-message text**. A squash merge keeps only the PR title plus `(#<PR>)`, so `Closes #$ARGUMENTS` is not in the commit. And `git log --grep="#12"` also matches `#120` and `#1234`.
 
-- List of changes (`git show --stat <sha>`).
+```
+mcp__github__list_pull_requests(owner=<OWNER>, repo=<REPO>, state=closed, base=develop, sort=updated, direction=desc)
+```
+
+The task's PR is the **merged** one (`merged_at` set) whose head branch is `<type>/$ARGUMENTS-<summary>`. Match `^[a-z]+/$ARGUMENTS-` on `head.ref`: the `-` after the number keeps #12 from matching `feat/120-…`. Page further if it is not on the first page. Take its `merge_commit_sha`, the commit on `develop`. Several merged PRs match (e.g. a follow-up fix) → use all of them. None → stop and say no merged PR was found for the issue, rather than guessing from commit messages.
+
+For each such commit, gather:
+
+- List of changes (`git show --stat <merge_commit_sha>`).
 - Changed files with +/− line counts.
 
 If `git status` shows uncommitted changes — that is a signal something is off (the PR should already be merged). Stop and ask the user before writing a report.

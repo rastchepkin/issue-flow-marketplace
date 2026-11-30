@@ -4,7 +4,8 @@
 //   node bdd-trace.mjs <report.json> [--title "<text>"] [--issue <N>] [--evidence "<where the HTML report is>"]
 //
 // Prints Markdown to stdout. Exit code: 0 when every scenario passed, 1 when any failed or was not run,
-// 1 also when NO scenario is in scope (an empty report is a broken run, never a green one), 2 on bad input.
+// 1 also when NO scenario is in scope (an empty report is a broken run, never a green one) and when none
+// of them passed (all skipped proves nothing), 2 on bad input.
 // Requirement tags look like @spec-<issue>-<ID>, where ID is AC-n / RISK-n / EDGE-n / INV-n
 // (e.g. @spec-12-AC-4). A scenario can carry several: every issue that defined or changed it.
 import { readFileSync } from 'node:fs';
@@ -100,7 +101,9 @@ const scope = onlyIssue ? scenarios.filter((s) => s.reqs.some((r) => String(r.is
 const count = (st) => scope.filter((s) => s.status === st).length;
 if (scope.length === 0) {
   out.push('**No scenarios in scope.** The report is empty or nothing matched: the run did not happen, it is not green.', '');
+} else if (count('passed') === 0) {
+  out.push('**No scenario passed.** Everything in scope was skipped: nothing was verified, it is not green.', '');
 }
 out.push(`**Summary:** ${scope.length} scenarios — ${count('passed')} passed, ${count('failed')} failed, ${count('not run')} not run, ${count('skipped')} skipped.`);
 console.log(out.join('\n'));
-process.exit(scope.length === 0 || count('failed') + count('not run') > 0 ? 1 : 0);
+process.exit(count('passed') === 0 || count('failed') + count('not run') > 0 ? 1 : 0);
