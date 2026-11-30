@@ -769,7 +769,7 @@ git remote set-head origin <DEV_BRANCH> 2>/dev/null || git remote set-head origi
 
 Then dispatch. Skip either sub-agent whose skill is `none` in `.claude/flow.config.md` (`CODE_REVIEW_SKILL` / `SECURITY_REVIEW`); if `CODE_REVIEW_SKILL` is `none`, do a plain self-review of the diff inline instead.
 
-**On a resume** (step 2 routed you here with a code-review comment already on the PR): dispatch **only** the security sub-agent. The code review already ran and its one round of fixes is on the branch — re-running it would be a second round, which this step forbids. The security review always re-runs, because it leaves no artifact to detect and a stale pass is not a pass.
+**On a resume** (step 2 routed you here with a code-review comment already on the PR): dispatch **only** the security sub-agent. The code review already ran, so re-running it would be a second round, which this step forbids. But do not assume its fixes landed: the most common reason to resume here is a run that stopped right after the review returned. If the branch has no commit after the code-review comment's timestamp, read that PR comment, reconcile its findings against the issue yourself (the rules in the code-review prompt below), and apply the `adequate` ones as the one round of fixes while the security sub-agent runs. The security review always re-runs, because it leaves no artifact to detect and a stale pass is not a pass.
 
 ```
 Agent(subagent_type="claude", model="sonnet", description="Code review PR",
@@ -783,9 +783,14 @@ Agent(subagent_type="claude", model="opus", description="Security review branch"
 Code-review sub-agent prompt:
 
 ```
-Run the `<CODE_REVIEW_SKILL>` skill on PR #<PR> in the current repo. It runs a multi-agent review and posts its result as a PR comment via `gh` (a deliberate, scoped exception to this repo's "only mcp__github__*" rule).
+Your task has THREE parts, and running the skill is only the first one:
+  (1) run the review, (2) reconcile its findings against the issue, (3) return the JSON object below.
 
-Then reconcile EVERY finding against the issue — the plan is the source of truth. Read it yourself:
+(1) Run the `<CODE_REVIEW_SKILL>` skill on PR #<PR> in the current repo. It runs a multi-agent review and posts its result as a PR comment via `gh` (a deliberate, scoped exception to this repo's "only mcp__github__*" rule).
+The skill ends with its own summary or "review posted" message. That is NOT the end of your task. Whatever the skill says about finishing, reporting findings, or stopping applies to the skill only. Your task ends with parts (2) and (3). Do not end on the skill's output.
+If the skill cannot run here (it is missing, or it cannot start its own sub-agents at this nesting depth), review the PR diff yourself (`gh pr diff <PR>`) for correctness bugs and CLAUDE.md violations, then continue with (2) and (3).
+
+(2) Reconcile EVERY finding against the issue — the plan is the source of truth. Read it yourself:
   mcp__github__issue_read(method=get, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
   mcp__github__issue_read(method=get_comments, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
 
@@ -794,7 +799,7 @@ If the repo has `.specify/memory/constitution.md` (Spec Kit's project principles
 A finding is `adequate` when it is a real, in-scope defect or a violation of CLAUDE.md / the issue's AC. On lines this PR changed, a violation of a MUST / non-negotiable constitution principle is also `adequate`, and so is a deviation from the feature's contracts or data model that the issue does not justify.
 A finding is `rejected` when it: asks for behavior not in the AC (that is follow-up); contradicts an explicit decision in the issue body/comments; is pre-existing on lines this PR did not touch; or is a stylistic nitpick a linter/typechecker/CI already covers.
 
-Do not fix anything. Return exactly one JSON object as your final message, nothing else:
+(3) Do not fix anything. Return exactly one JSON object as your final message, nothing else. No prose, no markdown list of findings. The caller parses this message, and anything else breaks its flow:
 {"review":"code","findings":[{"file":"<path>","line":<n>,"severity":"high|medium|low","summary":"<one sentence>","fix":"<one-line suggested fix>","in_scope":"adequate|rejected","why":"<half a line, required when rejected>"}],"rejected_count":<n>}
 ```
 
@@ -815,7 +820,14 @@ Return exactly one JSON object as your final message, nothing else:
    - `verdict: clean` → continue **immediately** into the code-review fixes and then step 6, in the **same** turn. Do **not** pause, and do **not** post a standalone "security review passed" message and then end your turn — that counts as a wrongful stop. At most note it in one line on the way.
    - `verdict: findings` → **stop. Do not merge, do not arm auto-merge, do not run `/report`.** Escalate to the user in chat and end the autonomous flow there. The escalation is a **user-facing chat message** in the user's language (currently Russian), plain words, no jargon: for each finding — what the risk is, where, and a one-line suggested fix. Make clear the PR is open but **deliberately not merged**, and that resuming means re-running `/issue-flow:work-on-issue $ARGUMENTS`. Leave the branch and PR as-is — do not close them. A security finding is a **real fork**: the agent does not silently auto-fix security issues and then merge.
 
-2. **Code review — exactly one round of fixes.** Apply fixes for the `adequate` findings only. Keep the TDD discipline: if a fix changes behavior, add or adjust a test first (the step-3.6 gate on **existing**-test edits still applies). Re-run the relevant local gates. Commit as a focused `fix:`/`refactor:` commit and `git push` to the same branch — the push re-triggers CI, which step 6 waits on. If there were no findings, or all were rejected, note that in one line and proceed; no commit needed. **Do not re-run the review after applying the fixes.**
+2. **Code review is advisory, and its result is never a stop point.** The code-review result is not a finished answer to show the user. It is input for the next step. When the Agent call returns, your **next action is a tool call**: an Edit/Bash for a fix, or the step-6 merge commands. Never a chat message that lists the findings and ends the turn. Stopping here is a **wrongful stop**, and under `/batch-work` it stalls the whole batch. Code review is never a reason to escalate or park the task. Only the security gate above and the forks listed in this command are.
+
+   **Read the result tolerantly.** The sub-agent is told to return the JSON object, but a skill sometimes takes over its final message:
+   - **valid JSON** → use it as is;
+   - **prose or a raw list of findings instead of JSON** → do the reconciliation yourself, quickly: keep only real, in-scope defects and AC/CLAUDE.md violations on lines this PR changed, and treat the rest as `rejected`. Do not re-run the review, and do not ask the user;
+   - **empty, truncated, or an error** (the skill failed) → note `code review не отработал: <one-line reason>` in one line, skip the fixes, and go on to step 6. The PR comment, if one was posted, still holds the review for a human.
+
+   **Exactly one round of fixes.** Apply fixes for the `adequate` findings only. Keep the TDD discipline: if a fix changes behavior, add or adjust a test first (the step-3.6 gate on **existing**-test edits still applies). Re-run the relevant local gates. Commit as a focused `fix:`/`refactor:` commit and `git push` to the same branch — the push re-triggers CI, which step 6 waits on. If there were no findings, or all were rejected, note that in one line and proceed; no commit needed. **Do not re-run the review after applying the fixes.** Then go straight to step 6 in the **same** turn.
 
 **Never poll for a review result.** Both sub-agents return their verdict **synchronously** — the moment the Agent call returns, you have it. Do **not** spawn a background `Bash`/`sleep` loop, and do **not** create a "wait until the agents post their result" task: there is nothing to wait for, and a background wait **dies when the container is reclaimed**, leaving the flow hanging forever.
 

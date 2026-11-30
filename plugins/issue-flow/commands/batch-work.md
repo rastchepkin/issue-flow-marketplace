@@ -135,11 +135,21 @@ Branch type: <branch_type from Step A>
 
    Set `"security": true` when the blocker is a security-review finding — the parent surfaces those separately.
 4. Do not narrate progress to the parent. Do all work silently and end with the single JSON object.
+5. A review result is input, not your answer. When the code-review or security sub-agent returns (step 5.5 + 5.6), never end your run on its output, and never return its list of findings as your final message. Code-review findings → apply the one round of fixes and continue to step 6 (code review never escalates or parks). A security finding → take the <BLOCKED BEHAVIOR> above. Either way, your final message is one of the JSON objects in item 3.
 ```
 
 ### Step C. Handle the sub-agent result
 
 Parse the JSON object the sub-agent returned.
+
+**If the result is not one of the JSON objects above** (prose, a raw list of review findings, a truncated message), the sub-agent stopped early. This most often happens right after its code review. Do **not** stop the batch, and do **not** relay that text to the user. Spawn **one** fresh resume sub-agent (`subagent_type=claude`, `model=opus`) with the same prompt as Step B, with this added at the top:
+
+```
+A previous run of /work-on-issue for issue #N stopped early without returning its JSON. Its last message began with: "<first ~200 characters of that message>".
+Rely on /work-on-issue step 2 resume detection to find where it stopped (an open PR with a code-review comment resumes at step 5.6, and the one round of code-review fixes counts as done only if its commit is on the branch; if not, apply the adequate findings from that PR comment first). Do not redo finished steps.
+```
+
+Parse its result through Step C as usual. If the resume **also** returns a message that is not JSON, log `#N — ПРОВАЛ: sub-agent дважды завершился без JSON` under *Провалено* and continue to the next issue. Retry at most once per issue.
 
 - **`status=done`** → batch log, section *Смержено*: `#N — <pr_url> — AC <ac>`. Continue.
 - **`status=armed`** → remember `<pr_url>` for the Step E sweep; provisional log line `#N — <pr_url> — auto-merge включён`. Continue immediately, without waiting.
