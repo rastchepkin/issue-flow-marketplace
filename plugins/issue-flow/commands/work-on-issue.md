@@ -440,7 +440,7 @@ node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
 - **All green** → keep `$RUN` and `trace.md` for the PR body (step 5).
 - **A scenario of this issue is red** → the implementation is not done. Fix the code, never the scenario (step 3, rule 3).
 - **Any other scenario is red** → a regression this branch caused, unless the scenario is listed in `## Changes scenarios`, in which case the author already rewrote it. Fix the code. If the red scenario pins behavior that this issue really must change, and the issue does not say so, that is an AC/spec ambiguity fork (Mode): ask whether to add it to `## Changes scenarios`. If yes, update the issue, and the **author** rewrites the scenario.
-- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`, install dependencies in it (`npm ci` in `<BDD_DIR>` and in the app directory; a fresh worktree has no `node_modules`), then run with `BDD_FRESH_SERVER=1 BDD_PORT=<a free port>` so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Do not fix it here. Note it in the PR body, and continue.
+- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`: `git worktree add`, install dependencies in it (`npm ci` in `<BDD_DIR>` and in the app directory; a fresh worktree has no `node_modules`), then run with `BDD_FRESH_SERVER=1 BDD_PORT=<a free port>` so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Remove that worktree (`git worktree remove --force <path>`; the installed dependencies are untracked). Do not fix it here. Note it in the PR body, and continue.
 
 The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-regression evidence is produced at `/push-to-prod`.
 
@@ -674,11 +674,17 @@ Act on it:
 
 **Skip unless** step 3.0 ran. This check uses no model judgment. It is plain text matching, so it cannot be argued with.
 
-All scratch files go to a temp directory **outside the repo**. A stray `declared.txt` in the worktree would make step 8's `/report` see uncommitted changes and stop. Write the issue body to `$T/issue.md`, then:
+All scratch files go to a temp directory **outside the repo**. A stray `declared.txt` in the worktree would make step 8's `/report` see uncommitted changes and stop.
+
+Shell variables do not survive between Bash calls, so do it in this order:
+
+1. Run `mktemp -d` on its own and note the path it prints.
+2. Write the issue body to `<that path>/issue.md` (with the Write tool).
+3. Run the block below as **one** Bash call, with `T=` set to that literal path.
 
 ```bash
 N=<N>
-T=$(mktemp -d)   # write the issue body to $T/issue.md
+T="<the path mktemp printed>"   # holds issue.md from step 2
 # Only DEFINITION lines declare an ID: a list item that starts with it
 # ("- [ ] AC-1: …", "- RISK-1 [high]: …", "- **EDGE-2** (US1): …").
 # An ID merely mentioned elsewhere ("race like EDGE-2") declares nothing.
@@ -693,9 +699,9 @@ git grep -hoE "spec: .*" -- "${TESTS[@]}" \
 # with BDD on: scenario tags count as tests too
 git grep -hoE "@spec-$N-(AC|RISK|EDGE|INV)-[0-9]+" -- ':(glob)<BDD_DIR>/features/**/*.feature' \
   | sed "s|@spec-$N-||" | sort -u > "$T/scenarios.txt"
-sort -u "$T/tagged.txt" "$T/scenarios.txt" -o "$T/tagged.txt"
-comm -23 "$T/declared.txt" "$T/tagged.txt"   # uncovered: declared but no test
-comm -13 "$T/declared.txt" "$T/tagged.txt"   # orphans: a tag for an ID the issue does not declare
+cat "$T/tagged.txt" "$T/scenarios.txt" | sort -u > "$T/covered.txt"   # not `sort -o`: a write flag makes sort prompt
+comm -23 "$T/declared.txt" "$T/covered.txt"   # uncovered: declared but no test
+comm -13 "$T/declared.txt" "$T/covered.txt"   # orphans: a tag for an ID the issue does not declare
 # with BDD on: every AC needs a scenario, not just a unit test
 grep -E "$DEF" "$T/issue.md" | grep -vE '\((manual|no-bdd):' | first_id | grep '^AC-' | sort -u > "$T/ac.txt"
 comm -23 "$T/ac.txt" "$T/scenarios.txt"      # ACs without a scenario
@@ -855,7 +861,7 @@ Return exactly one JSON object as your final message, nothing else:
 
 1. **Security first — it is a hard gate.**
    - `verdict: clean` → continue **immediately** into the code-review fixes and then step 6, in the **same** turn. Do **not** pause, and do **not** post a standalone "security review passed" message and then end your turn — that counts as a wrongful stop. At most note it in one line on the way.
-   - `verdict: findings` → **stop. Do not merge, do not arm auto-merge, do not run `/report`.** Escalate to the user in chat and end the autonomous flow there. The escalation is a **user-facing chat message** in the user's language (currently Russian), plain words, no jargon: for each finding — what the risk is, where, and a one-line suggested fix. Make clear the PR is open but **deliberately not merged**, and that resuming means re-running `/issue-flow:work-on-issue $ARGUMENTS`. Leave the branch and PR as-is — do not close them. A security finding is a **real fork**: the agent does not silently auto-fix security issues and then merge.
+   - `verdict: findings` → **stop. Do not merge, do not arm auto-merge, do not run `/report`.** If auto-merge is already armed on the PR (an earlier run armed it, or a re-run after a CI fix), disarm it **first**, before anything else: `gh pr merge --disable-auto <PR>`. Otherwise GitHub still merges the flagged PR the moment CI turns green. Then escalate to the user in chat and end the autonomous flow there. The escalation is a **user-facing chat message** in the user's language (currently Russian), plain words, no jargon: for each finding — what the risk is, where, and a one-line suggested fix. Make clear the PR is open but **deliberately not merged**, and that resuming means re-running `/issue-flow:work-on-issue $ARGUMENTS`. Leave the branch and PR as-is — do not close them. A security finding is a **real fork**: the agent does not silently auto-fix security issues and then merge.
 
 2. **Code review is advisory, and its result is never a stop point.** The code-review result is not a finished answer to show the user. It is input for the next step. When the Agent call returns, your **next action is a tool call**: an Edit/Bash for a fix, or the step-6 merge commands. Never a chat message that lists the findings and ends the turn. Stopping here is a **wrongful stop**, and under `/batch-work` it stalls the whole batch. Code review is never a reason to escalate or park the task. Only the security gate above and the forks listed in this command are.
 
@@ -906,7 +912,13 @@ With auto-merge armed, poll `get_status` inline at ~30–45 second intervals for
 
 - **Merged within the window** → continue to step 7 in the same turn. This is the common case; nothing is lost.
 - **Still pending after ~10 minutes** → **end the turn cleanly.** Tell the user the PR is armed and will merge itself when CI goes green, and that re-running `/issue-flow:work-on-issue $ARGUMENTS` at any later point picks up at the report (step 2's resume table routes there). Do **not** keep polling, and do **not** offload the wait to a background task.
-- **A check fails** → auto-merge stays armed but will not fire. Read the failing job's logs and fix locally (up to 2–3 iterations: commit, push, re-poll). If you cannot — stop and ask the user.
+- **A check fails** → auto-merge stays armed but will not fire. Read the failing job's logs and fix locally (up to 2–3 iterations). Every CI-fix push is new code that no security review has seen, and an armed PR merges it as soon as CI turns green. So for each iteration, in this order:
+  1. `gh pr merge --disable-auto <PR>` — disarm **before** the push;
+  2. commit and `git push` the fix;
+  3. re-run the step-5.6 security sub-agent (same prompt) on the pushed tree. `verdict: findings` → stop as step 5.6 says, and leave auto-merge off;
+  4. `verdict: clean` → re-arm with `gh pr merge --auto --squash <PR>` and re-poll.
+
+  If you cannot fix it — stop and ask the user, with auto-merge left disarmed.
 
 #### 6b. `AUTO_MERGE: false` — poll, then merge via MCP
 
@@ -922,7 +934,7 @@ mcp__github__pull_request_read(method=get_status, owner=<OWNER>, repo=<REPO>, pu
   mcp__github__merge_pull_request(owner=<OWNER>, repo=<REPO>, pullNumber=<PR>, merge_method=squash)
   ```
 
-- **At least one failure** → read the failing job's logs, fix locally (up to 2–3 iterations: commit, push, wait for CI again). If you cannot — stop and ask the user.
+- **At least one failure** → read the failing job's logs, fix locally (up to 2–3 iterations: commit, push, wait for CI again). After each CI-fix push, re-run the step-5.6 security sub-agent on the pushed tree before you merge: the fix is code the earlier pass never saw. `verdict: findings` → stop as step 5.6 says. If you cannot fix it — stop and ask the user.
 - **Stuck > 15 minutes in pending/queued** → stop and notify the user. Re-running the command later resumes here.
 
 ### 7. After the merge
@@ -993,7 +1005,7 @@ Agent(
   subagent_type="general-purpose",
   model="haiku",
   description="Verify deploy",
-  prompt="Run the <DEPLOY_VERIFY_SKILL> command for merge SHA <MERGE_SHA> on the DEV_BRANCH environment. Follow it exactly and return its single compact verdict block. Do not print secrets."
+  prompt="Run the <DEPLOY_VERIFY_SKILL> command with arguments `<MERGE_SHA> dev issues=$ARGUMENTS`. Follow it exactly and return its single compact verdict block. Do not print secrets."
 )
 ```
 

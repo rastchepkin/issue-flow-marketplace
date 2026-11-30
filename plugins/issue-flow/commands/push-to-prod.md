@@ -177,12 +177,12 @@ Write the list for humans — these issues are **already closed** (by `/work-on-
 
 Feature PRs only ran their own areas, locally. Before `DEV_BRANCH` reaches production, the **whole** living regression runs once, against what is about to ship. A red scenario blocks the release. The green report, with a screenshot of every Given/When/Then step, is the evidence for every requirement in it.
 
-**Reuse first (resumability).** The run id is `release-<sha7 of origin/DEV_BRANCH>`. If `<BDD_DIR>/<BDD_REPORT_DIR>/<run-id>/trace.md` exists and its summary shows **at least one passed scenario**, 0 failed and 0 not run, the run for this exact commit already passed. A summary of `0 scenarios`, or `0 passed` (everything skipped), is a broken run (empty report, webServer that never started), not a pass: delete that run's directory and run again. Reuse it and skip to the PR-body update below.
+**Reuse first (resumability).** The run id is `release-<sha7 of origin/DEV_BRANCH>`. If `<BDD_DIR>/<BDD_REPORT_DIR>/<run-id>/trace.md` exists and its summary shows **at least one passed scenario**, 0 failed and 0 not run, the run for this exact commit already passed. A summary of `0 scenarios`, or `0 passed` (everything skipped), is a broken run (empty report, webServer that never started), not a pass: run again with the same run id. Do not delete the directory first (`rm -rf` is denied in the example settings, and nothing needs it): the run rewrites `index.html`, `report.json` and `trace.md` in place. Reuse it and skip to the PR-body update below.
 
 **Target** (`BDD_RELEASE_TARGET`):
 
-- `dev` (default): the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`, which is literally what will be promoted. First make sure it runs `origin/<DEV_BRANCH>`'s head. If `DEPLOY_VERIFY` is configured, dispatch the `DEPLOY_VERIFY_SKILL` sub-agent (as in step 5.5, for the DEV environment and SHA `git rev-parse origin/<DEV_BRANCH>`). If it reports a different SHA, stop: the dev deploy is behind, and testing it would test the wrong code. Without `DEPLOY_VERIFY`, say in one line that the deployed SHA could not be checked, and continue.
-- `local`: a clean worktree of `origin/<DEV_BRANCH>` (`git worktree add ../release-check origin/<DEV_BRANCH>`), with the app started by the config's `webServer`. A fresh worktree has no `node_modules` (it is gitignored), so install dependencies first: `npm ci` in the worktree's `<BDD_DIR>` and in its app directory (or the project's equivalent). Without them `<BDD_GEN_CMD>` fails, no report is written, and the run reads as red for the wrong reason. Remove the worktree afterwards.
+- `dev` (default): the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`, which is literally what will be promoted. First make sure it runs `origin/<DEV_BRANCH>`'s head. If `DEPLOY_VERIFY` is configured, dispatch the `DEPLOY_VERIFY_SKILL` sub-agent (as in step 5.5, with arguments `<git rev-parse origin/<DEV_BRANCH>> dev` and no `issues=`: only the SHA matters here). If it reports a different SHA, stop: the dev deploy is behind, and testing it would test the wrong code. Without `DEPLOY_VERIFY`, say in one line that the deployed SHA could not be checked, and continue.
+- `local`: a clean worktree of `origin/<DEV_BRANCH>` (`git worktree add ../release-check origin/<DEV_BRANCH>`), with the app started by the config's `webServer`. A fresh worktree has no `node_modules` (it is gitignored), so install dependencies first: `npm ci` in the worktree's `<BDD_DIR>` and in its app directory (or the project's equivalent). Without them `<BDD_GEN_CMD>` fails, no report is written, and the run reads as red for the wrong reason. Remove the worktree afterwards with `git worktree remove --force ../release-check`: `--force` is needed because the installed `node_modules` are untracked files, which a plain `git worktree remove` refuses to discard.
 
 ```bash
 cd <BDD_DIR>                                   # in the worktree for `local`
@@ -344,7 +344,7 @@ Agent(
   subagent_type="general-purpose",
   model="haiku",
   description="Verify production deploy",
-  prompt="Run the <DEPLOY_VERIFY_SKILL> command for merge SHA <SHA> on the production environment. Follow it exactly and return its single compact verdict block. Do not print secrets."
+  prompt="Run the <DEPLOY_VERIFY_SKILL> command with arguments `<SHA> prod issues=<ISSUES, comma-separated>`. Follow it exactly and return its single compact verdict block. Do not print secrets."
 )
 ```
 
@@ -386,13 +386,13 @@ gh release upload regression-<sha7> regression-<sha7>.zip
 
 If `create` succeeded earlier but `upload` did not, the release exists without its zip. In that case run only the `upload` line, with `--clobber`.
 
-(`gh` here is a scoped exception like arming auto-merge: the GitHub MCP server cannot create releases or upload assets. Without `zip`, on Windows, use `powershell Compress-Archive`.) If the zip exceeds 2 GB, the per-asset limit, upload `index.html` and `trace.md` separately instead.
+(`gh` here is a scoped exception like arming auto-merge: the GitHub MCP server cannot create releases or upload assets. Without `zip`, on Windows, the PowerShell `Compress-Archive` cmdlet does the same job, but no example rule pre-approves it, so the unattended run prompts once there; add a rule for it if that matters.) If the zip exceeds 2 GB, the per-asset limit, upload `index.html` and `trace.md` separately instead.
 
-Then put the release URL into the merged release PR's `## Regression` section (`Evidence: <url> — download the zip, open index.html`) with `mcp__github__update_pull_request`. Delete the local zip. A failure here never undoes the release: say so in the wrap-up, and the evidence stays local.
+Then put the release URL into the merged release PR's `## Regression` section (`Evidence: <url> — download the zip, open index.html`) with `mcp__github__update_pull_request`. Leave the local zip where it is: `<BDD_REPORT_DIR>` is gitignored, so it does not dirty the tree, and deleting it would need an `rm` the example settings do not pre-approve. A failure here never undoes the release: say so in the wrap-up, and the evidence stays local.
 
 ### 6.6. Version tag (only when the user asks)
 
-If the user wants a tagged, browsable release on top of that, `gh release create <tag> --generate-notes --target <PROD_BRANCH>` does it — **only when they ask**. Do not tag on your own: version naming is a product decision.
+If the user wants a tagged, browsable release on top of that, `gh release create <tag> --generate-notes --target <PROD_BRANCH>` does it — **only when they ask**. No rule pre-approves it on purpose, so it prompts: a tag is a decision the user confirms. <!-- permission: prompts --> Do not tag on your own: version naming is a product decision.
 
 ### 7. Wrap-up
 
