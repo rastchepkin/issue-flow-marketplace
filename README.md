@@ -179,7 +179,12 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
    `/plugin marketplace update issue-flow-marketplace` in each project.
    Run `node scripts/check-permissions.mjs` before pushing (CI runs it on every PR). It fails when a
    command calls a tool or shell command that `templates/settings.example.json` does not pre-approve, or
-   one that a deny rule blocks. An unattended run would stall or fail on exactly those.
+   one that a deny rule blocks. An unattended run would stall or fail on exactly those. It checks
+   ```bash blocks and commands written inline in prose. It also checks that no block reads a shell
+   variable that only an earlier block sets, since each Bash call starts a fresh shell. A
+   `VAR=value cmd` prefix fails the allow check, because Claude Code does not strip it before matching.
+   Put the variable on its own `export` line instead. Mark a line `<!-- permission: prompts -->` when a
+   prompt there is intended.
 
 See **[docs/GITHUB-SETUP.md](docs/GITHUB-SETUP.md)** if you want to do the GitHub side by hand
 (branches, labels, CI, branch protection + auto-merge, the board), or `APPLY.md` for the same ground

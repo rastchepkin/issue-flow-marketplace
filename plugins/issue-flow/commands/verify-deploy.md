@@ -1,6 +1,6 @@
 ---
 description: Verify a merge actually reached the running app on Dokploy — compare the deployed git SHA against the merge commit, optionally drive the live UI, diagnose build failures (read-only)
-argument-hint: <merge-sha> [dev|prod]
+argument-hint: <merge-sha> [dev|prod] [issues=<N>[,<M>…]]
 model: haiku
 ---
 
@@ -25,12 +25,14 @@ If `.claude/flow.config.md` is missing or lacks the `DEPLOY_*` keys, stop and te
 `$ARGUMENTS`:
 - **First token** — the merge commit SHA to verify (full 40-char preferred; a 7-char short SHA also works, the comparison is prefix-based).
 - **Second token (optional)** — env: `dev` (default) or `prod`.
+- **Third token (optional)** — `issues=<N>[,<M>…]`: the issue(s) this merge delivers. Step 3.5 reads their acceptance criteria to decide what to assert. Absent → step 3.5 is skipped with `playwright: skipped — no issue given`; the SHA check does not need it.
 
 ## Hard constraints
 
 - **Never** call the denied Dokploy env-reading tools: `mcp__dokploy__application-one`, `mcp__dokploy__application-saveEnvironment`, `mcp__dokploy__domain-byApplicationId`, and any analogous `*-one` / `*-saveEnvironment` tool. They echo runtime secrets. Everything needed comes from `deployment-*` and `application-readLogs` (build/deploy logs) — both read-only.
 - **Never write to Dokploy** — no `application-redeploy`, no `settings-clean*`, no redeploys. Every failure (including `no space left on device`) is **surfaced** to the caller, never auto-fixed.
 - **Never print secrets** or whole env/log dumps — quote only the diagnostic line(s). Reference any token/credential env var **by name**, never expand it.
+- **Leave the working tree clean.** The only file this command writes is the per-run `PLAYWRIGHT_SPEC` body, and step 3.5 restores it.
 - **Read-only HTTP** to the health URL — no auth header (public liveness).
 
 ## Steps
@@ -76,7 +78,13 @@ Only on **verdict `deployed`** proceed to step 3.5; otherwise return the SHA ver
 
 ### 3.5. Optional Playwright feature-check (UI-visible AC)
 
-Skip entirely unless `PLAYWRIGHT_ENABLED: true`. The SHA check proves code deployed, not that a user-visible feature renders. For issues whose AC is **UI-visible**, drive the live app and assert the feature; for **backend-only** AC, skip and note why.
+Skip entirely unless `PLAYWRIGHT_ENABLED: true` **and** the `issues=` token is present. Resolve `<OWNER>`/`<REPO>` from `git remote get-url origin`, then read each listed issue's acceptance criteria:
+
+```
+mcp__github__issue_read(method=get, owner=<OWNER>, repo=<REPO>, issue_number=<N>)
+```
+
+Assert only what those AC say. Never invent an assertion from the SHA or the commit message. The SHA check proves code deployed, not that a user-visible feature renders. For issues whose AC is **UI-visible**, drive the live app and assert the feature; for **backend-only** AC, skip and note why.
 
 - **UI-visible (run):** AC describes something a user sees/does — a screen, button/badge/field, visibility/role rule, navigation change.
 - **Backend-only (skip):** API contract with no UI surface, migration, serializer/validation, background task, server-only permission → record `playwright: skipped — backend-only AC (<reason>)`.
@@ -87,15 +95,23 @@ Translate the chosen AC into a concrete assertion, parameterized by the **role**
 1. **Role.** Pick from `PLAYWRIGHT_ROLES`; pre-created roles' credentials are in the env vars named by `PLAYWRIGHT_CREDS_ENV` (referenced by name, never expanded). Use the auth helper at `PLAYWRIGHT_AUTH_HELPER`.
 2. **Navigate** to the screen named in the AC.
 3. **Assert** the AC's visible token (`getByRole`/`getByText`/`getByLabel`, a visibility toggle, a role-gated element's presence/absence). Prefer role/label selectors if the UI is i18n-translated.
-4. Write the assertion into the spec at `PLAYWRIGHT_SPEC` (use it as the template — replace its body; do not edit the auth helper per run).
+4. Write the assertion into the spec at `PLAYWRIGHT_SPEC` (use it as the template — replace its body; do not edit the auth helper per run). That file is tracked, and this command must leave the working tree as it found it, so the restore below is part of the step and runs whatever the outcome.
 
 Run it against the live env:
 
 ```bash
 cd <PLAYWRIGHT_DIR>
-<PLAYWRIGHT_BASE_URL_ENV>=<DEPLOY_<ENV>_BASE_URL> \
-  npx playwright test --config <PLAYWRIGHT_CONFIG> <PLAYWRIGHT_SPEC>
+export <PLAYWRIGHT_BASE_URL_ENV>=<DEPLOY_<ENV>_BASE_URL>
+npx playwright test --config <PLAYWRIGHT_CONFIG> <PLAYWRIGHT_SPEC>
 ```
+
+Then, pass or fail, put the template back (from the repo root):
+
+```bash
+git restore -- <PLAYWRIGHT_DIR>/<PLAYWRIGHT_SPEC>
+```
+
+A leftover edit would make the caller's next `git status` dirty: `/report` stops on it, and `/batch-work` carries it into the next issue's branch.
 
 - **passes** → `playwright: passed — <asserted token>`.
 - **fails** → `playwright: failed — <expected vs seen>` (image deployed but UI doesn't show the feature; surface, do not auto-fix; quote only the assertion's expectation, never secrets/page dumps).

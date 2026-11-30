@@ -38,30 +38,34 @@ From `$ARGUMENTS`: empty/`backend` → backend tool + default paths; `frontend` 
 Run from the repo root. **On Windows force UTF-8 I/O**, else mutmut crashes printing its emoji banner to a cp1252 console (`UnicodeEncodeError`):
 
 ```bash
+export PYTHONUTF8=1   # its own line: a `PYTHONUTF8=1 uv run …` prefix would not match the `uv run` allow rule
 # default critical set (from [tool.mutmut] / MUTATION_BACKEND_PATHS)
-PYTHONUTF8=1 uv run mutmut run
-
-# explicit narrower scope
-PYTHONUTF8=1 uv run mutmut run --paths-to-mutate <path>
+uv run mutmut run
+# or, an explicit narrower scope
+uv run mutmut run --paths-to-mutate <path>
 ```
+
+Run the `export` and the `uv run` line in **one** Bash call: the variable does not survive into the next call.
 
 Notes:
 
 - The configured `runner` is usually the **full** suite (honest but slow). For a fast, focused score, override with `MUTATION_BACKEND_RUNNER` or just the covering tests:
 
   ```bash
-  PYTHONUTF8=1 uv run mutmut run --paths-to-mutate <path> --runner "<MUTATION_BACKEND_RUNNER>"
+  export PYTHONUTF8=1
+  uv run mutmut run --paths-to-mutate <path> --runner "<MUTATION_BACKEND_RUNNER>"
   ```
 
 - `mutmut run`'s **exit code is non-zero when mutants survive** — expected, not an error. Read the score from the output, never from `$?`.
 - List survivors:
 
   ```bash
-  PYTHONUTF8=1 uv run mutmut results          # summary + survived/timeout/suspicious IDs
-  PYTHONUTF8=1 uv run mutmut show <id>        # file:line + the exact mutation, per surviving ID
+  export PYTHONUTF8=1
+  uv run mutmut results          # summary + survived/timeout/suspicious IDs
+  uv run mutmut show <id>        # file:line + the exact mutation, per surviving ID
   ```
 
-- `.mutmut-cache` is git-ignored — a re-run reuses it; `rm -f .mutmut-cache` only to force a clean baseline.
+- `.mutmut-cache` is git-ignored — a re-run reuses it; `rm -f .mutmut-cache` only to force a clean baseline (no rule pre-approves it, so it prompts; that is fine for a manual reset). <!-- permission: prompts -->
 
 ### 2b. Frontend — Stryker (when `MUTATION_FRONTEND_TOOL: stryker`)
 

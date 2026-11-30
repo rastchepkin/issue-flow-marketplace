@@ -193,6 +193,8 @@ git diff --quiet origin/<DEV_BRANCH> -- "${PATHS[@]}" \
 
   ```bash
   git switch -c docs/spec-<NNN>-<slug> origin/<DEV_BRANCH>   # untracked/uncommitted spec files carry over
+  # shell variables do not survive between Bash calls: rebuild PATHS here
+  PATHS=(<DIR>); [ -f .specify/memory/constitution.md ] && PATHS+=(.specify/memory/constitution.md)
   git add -- "${PATHS[@]}"                                    # only these paths; never `git add -A`
   git commit -m "docs(spec): <NNN> <feature name>"
   git push -u origin docs/spec-<NNN>-<slug>

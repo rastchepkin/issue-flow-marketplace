@@ -206,12 +206,15 @@ and never live in the marketplace. For a **non-Dokploy** platform, write a proje
 
 `verify-deploy` runs unattended as a sub-agent, so pre-approve what it calls, or it stalls on a prompt
 nobody answers. Merge these into `.claude/settings.json` (`allow`, then `deny`). The deny entries are the
-Dokploy tools that echo runtime secrets. The command never calls them, and the rules make sure of it:
+Dokploy tools that echo runtime secrets. The command never calls them, and the rules make sure of it.
+With `PLAYWRIGHT_ENABLED: true`, replace `<PLAYWRIGHT_BASE_URL_ENV>` in the export rule with the variable's
+name from flow.config (e.g. `Bash(export PLAYWRIGHT_BASE_URL=:*)`); otherwise drop that rule:
 
 ```json
 "allow": [
   "Bash(curl -fsSL:*)",
   "Bash(curl -s -H \"X-Logs-Token:*)",
+  "Bash(export <PLAYWRIGHT_BASE_URL_ENV>=:*)",
   "mcp__dokploy__project-all",
   "mcp__dokploy__deployment-all",
   "mcp__dokploy__application-readLogs"
