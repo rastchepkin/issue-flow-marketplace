@@ -1,5 +1,5 @@
 {
-  "//": "Example .claude/settings.json for the issue-driven flow. The `permissions.allow` list pre-approves the read + git + GitHub-MCP calls the skills make, so the autonomous runs don't stop on permission prompts. The narrow `gh` entries cover the three exceptions the commands document inline (arming auto-merge, which MCP cannot do; the project-board GraphQL mutation; creating the flow's labels) — note `Bash(gh pr merge --auto:*)` deliberately does NOT allow a bare `gh pr merge`, so nothing here can merge a PR ahead of the CI gate. Trim the Bash(...) tooling entries to YOUR stack (the ones below assume Python/uv + Node/npm). `defaultMode: acceptEdits` lets file edits through without prompts; drop it if you want stricter control.",
+  "//": "Example .claude/settings.json for the issue-driven flow. The `permissions.allow` list pre-approves the read + git + GitHub-MCP calls the skills make, so the autonomous runs don't stop on permission prompts. The narrow `gh` entries cover the exceptions the commands document inline: arming/disarming auto-merge (MCP cannot), the project-board GraphQL mutation, creating the flow's labels, and the regression-evidence prerelease. They match the command text from the start, so the commands write flags first and the PR number or tag last (`gh pr merge --auto --squash <PR>`, `gh release create regression-<sha7> …`). `Bash(gh pr merge --auto:*)` deliberately does NOT allow a bare `gh pr merge <PR>`, and `--admin` is denied. `mcp__github__merge_pull_request` IS allowed: the AUTO_MERGE: false path merges through it after polling CI. What stops a merge before CI there is branch protection, not this file: require status checks on DEV_BRANCH and PROD_BRANCH, and set enforce_admins (docs/GITHUB-SETUP.md step 5b), because an admin token can otherwise merge past them. The deny list blocks force pushes wherever the flag sits (`--force`, `--force-with-lease`, `-f`, `+refspec`) and wins over the broad `git push` allow. Permission rules match the text Claude writes; they are a guard rail, not a security boundary. Trim the Bash(...) tooling entries to YOUR stack (the ones below assume Python/uv + Node/npm). `defaultMode: acceptEdits` lets file edits through without prompts; drop it if you want stricter control.",
   "permissions": {
     "allow": [
       "Read",
@@ -33,6 +33,7 @@
       "Bash(git ls-remote:*)",
 
       "Bash(gh pr merge --auto:*)",
+      "Bash(gh pr merge --disable-auto:*)",
       "Bash(gh api graphql:*)",
       "Bash(gh label create:*)",
       "Bash(gh pr view:*)",
@@ -65,6 +66,11 @@
     "deny": [
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(gh pr merge * --admin*)",
+      "Bash(gh pr merge --admin*)",
       "Bash(git reset --hard:*)",
       "Bash(rm -rf:*)"
     ],

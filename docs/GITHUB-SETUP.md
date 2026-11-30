@@ -129,6 +129,12 @@ JSON
 > **immediately** — so turning on `AUTO_MERGE` without this does not speed the flow up, it deletes the
 > CI gate. The commands warn if they notice a PR merging while CI is still pending, but detection is
 > not prevention.
+>
+> `"enforce_admins": false` lets repo admins merge past the required checks. The flow's token is
+> usually yours, and so an admin's. With `AUTO_MERGE: false` the flow merges through the MCP merge
+> tool, which `templates/settings.example.json` pre-approves, so it is the instructions alone that
+> keep that merge behind CI. Set `"enforce_admins": true` to make GitHub enforce it too. The cost:
+> you also lose the admin override for emergency merges.
 
 Verify before you enable it:
 

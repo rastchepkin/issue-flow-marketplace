@@ -830,8 +830,10 @@ Which path you take depends on `AUTO_MERGE` in `.claude/flow.config.md`.
 Sitting in a poll loop is what makes this flow fragile: in cloud/web sessions the turn goes dormant during the wait, and the merge then never happens until a human pokes the session. GitHub can do the merge itself the moment the required checks pass, with no agent alive:
 
 ```bash
-gh pr merge <PR> --auto --squash
+gh pr merge --auto --squash <PR>
 ```
+
+Keep this exact order: flags first, PR number last. The pre-approved permission rule in `.claude/settings.json` is the prefix `gh pr merge --auto`, so `gh pr merge <PR> --auto …` does not match and stalls an unattended run on a permission prompt. The order is also the safety property: a bare `gh pr merge <PR>` (merge now, past the CI gate) is deliberately **not** pre-approved.
 
 (A `gh` call — like the code review and the board mutation, a deliberate, scoped exception to the "only `mcp__github__*`" rule, because the MCP merge tool cannot arm auto-merge.)
 

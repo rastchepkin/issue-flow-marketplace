@@ -196,7 +196,7 @@ git diff --quiet origin/<DEV_BRANCH> -- <DIR> .specify/memory/constitution.md &&
 
   Open the PR with `mcp__github__create_pull_request` (base `DEV_BRANCH`). The body names the epic with `Refs #<EPIC>`, **not** `Closes`: merging the design does not finish the feature. Create the PR after step 8, so the epic number is known.
 
-Merge it the way `/issue-flow:work-on-issue` step 6 does, gated on `CI_CHECK_NAME`: `AUTO_MERGE: true` → `gh pr merge <PR> --auto --squash` (same precondition warning); `false` → poll and merge via MCP. There is no review step: the spec was signed off in step 6, and the PR holds no code. If CI is still pending when you finish, say so. `/work-on-issue` refuses to start a story until this PR has merged.
+Merge it the way `/issue-flow:work-on-issue` step 6 does, gated on `CI_CHECK_NAME`: `AUTO_MERGE: true` → `gh pr merge --auto --squash <PR>` (same precondition warning); `false` → poll and merge via MCP. There is no review step: the spec was signed off in step 6, and the PR holds no code. If CI is still pending when you finish, say so. `/work-on-issue` refuses to start a story until this PR has merged.
 
 After it merges, switch back: `git switch <DEV_BRANCH> && git pull --ff-only origin <DEV_BRANCH>`.
 

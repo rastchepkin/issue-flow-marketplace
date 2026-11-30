@@ -94,7 +94,7 @@ git switch -c test/<issue>-backfill-<area> origin/<DEV_BRANCH>
   ```
 - Commit as `test(bdd): backfill <area> (#<issue>)`, add only `features/` paths, and push.
 - Open the PR with `mcp__github__create_pull_request` (base `DEV_BRANCH`). Body: `Closes #<issue>`; the scenario list (from trace.md: "Scenarios without a requirement tag" for this area); `BDD evidence: local run <RUN>, <n>/<n> green ×3`; scenarios left out and why; bug candidates.
-- Merge the way `/issue-flow:work-on-issue` step 6 does: green `CI_CHECK_NAME`, then `AUTO_MERGE: true` → `gh pr merge <PR> --auto --squash`, or `false` → poll and merge via MCP. The code-review and security sub-agents are not needed: the PR holds only test files, and the user signed off on the scenario list. Once it has merged, close the issue explicitly, as `/work-on-issue` step 7a does: `Closes #<issue>` does not fire on a PR into `DEV_BRANCH`. If auto-merge is still pending when you finish, say so. `/push-to-prod` step 2 closes the issue when it ships.
+- Merge the way `/issue-flow:work-on-issue` step 6 does: green `CI_CHECK_NAME`, then `AUTO_MERGE: true` → `gh pr merge --auto --squash <PR>`, or `false` → poll and merge via MCP. The code-review and security sub-agents are not needed: the PR holds only test files, and the user signed off on the scenario list. Once it has merged, close the issue explicitly, as `/work-on-issue` step 7a does: `Closes #<issue>` does not fire on a PR into `DEV_BRANCH`. If auto-merge is still pending when you finish, say so. `/push-to-prod` step 2 closes the issue when it ships.
 
 ### 6. Wrap-up
 
