@@ -179,15 +179,21 @@ Every story branch is cut from `DEV_BRANCH`, and the test author reads `contract
 
 ```bash
 git fetch origin <DEV_BRANCH>
-git diff --quiet origin/<DEV_BRANCH> -- <DIR> .specify/memory/constitution.md && git ls-tree -r --name-only origin/<DEV_BRANCH> -- <DIR>/spec.md | grep -q .
+# the constitution is optional (step 1); a missing path makes `git add` fail with "pathspec did not match"
+PATHS=(<DIR>); [ -f .specify/memory/constitution.md ] && PATHS+=(.specify/memory/constitution.md)
+git diff --quiet origin/<DEV_BRANCH> -- "${PATHS[@]}" \
+  && [ -z "$(git status --porcelain --untracked-files=all -- "${PATHS[@]}")" ] \
+  && git ls-tree -r --name-only origin/<DEV_BRANCH> -- <DIR>/spec.md | grep -q .
 ```
+
+`git diff` ignores untracked files, so a new `contracts/x.yaml` would look "already current" without the `git status` check.
 
 - Exit 0 → the spec on `DEV_BRANCH` is already current. Skip to step 8.
 - Otherwise, if an open PR from `docs/spec-<NNN>-<slug>` exists, reuse it: check it out, commit the new changes, push. Else create one:
 
   ```bash
   git switch -c docs/spec-<NNN>-<slug> origin/<DEV_BRANCH>   # untracked/uncommitted spec files carry over
-  git add <DIR> .specify/memory/constitution.md               # only these paths; never `git add -A`
+  git add -- "${PATHS[@]}"                                    # only these paths; never `git add -A`
   git commit -m "docs(spec): <NNN> <feature name>"
   git push -u origin docs/spec-<NNN>-<slug>
   ```

@@ -26,7 +26,7 @@ Read **`.claude/flow.config.md`**: `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CM
 1. **Run.**
    ```bash
    cd <BDD_DIR>
-   RUN=adhoc-$(date +%Y%m%d-%H%M)-<scope slug>
+   RUN=adhoc-$(date +%Y%m%d-%H%M)-<scope-slug>
    export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
    export BDD_BASE_URL=<DEPLOY_DEV_BASE_URL>          # -target dev only
    <BDD_GEN_CMD> && <BDD_TEST_CMD> [--grep "<expression>"]

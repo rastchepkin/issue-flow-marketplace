@@ -29,7 +29,7 @@ Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/is
 
 Autonomous, same spirit as `/work-on-issue`. Stop and ask only at a real fork:
 
-- `develop` is not ahead of `main` (nothing to release);
+- `develop` is not ahead of `main` (nothing to release), and the last release's wrap-up is done (step 1);
 - more than one open `develop → main` PR (unusual state, likely a stale draft);
 - **the release carries manual prod steps that are not done yet** (step 2.5) — this is a planned stop, not an error: the user does them, confirms, and the release continues;
 - release-PR CI is red — fixes belong in a normal feature PR into `develop`, not direct edits on the release branch;
@@ -38,7 +38,19 @@ Autonomous, same spirit as `/work-on-issue`. Stop and ask only at a real fork:
 
 ## Steps
 
-### 1. Verify there is something to release
+### 1. Finish an unfinished release first, then verify there is something to release
+
+**An earlier release may have merged without its wrap-up.** With `AUTO_MERGE: true`, step 4a can end the turn while CI is still pending, and GitHub then merges the release with no session alive. Steps 5.5–7 (deploy verification, the regression evidence, the After-deploy reminders, clearing `PROD_ACTION_LABEL`) never ran. Check for that **before** anything else. After such a merge `develop` is usually even with `main`, so the empty-log exit below would hide it.
+
+```
+mcp__github__list_pull_requests(owner=<OWNER>, repo=<REPO>, state=closed, base=main, head=<OWNER>:develop, sort=updated, direction=desc, perPage=5)
+```
+
+Take the most recently merged one (`merged_at` set) and read its comments (`mcp__github__pull_request_read(method=get_comments, …)`). Step 7 ends every release by posting a comment containing `<!-- issue-flow:release-wrapup-done -->`.
+
+- **Marker present, or no merged release PR** → nothing pending. Continue below.
+- **Marker missing** → that release's wrap-up never ran. Tell the user in one line (`Релиз #<PR> смёржен без завершения — доделываю.`). Rebuild what the wrap-up needs from durable state, never from memory: `<PR>` is that PR. `<ISSUES>` comes from its `## Ships` list. `<PROD_STEPS>` comes from re-reading those issues' `## Prod checklist` (step 2.5's rules). The run id and result come from its `## Regression` section. The merge commit is its `merge_commit_sha`. Then run step 5's local sync and steps 5.5–7. They are idempotent (6.5 checks for an existing prerelease, and label removal is a no-op the second time). Then stop. If `develop` is ahead of `main` again, say that re-running `/push-to-prod` starts the next release. Do not mix two releases in one run.
+  A release merged before this marker existed lacks it too. If its `## Regression` already holds an `Evidence:` link, or it merged more than three days ago, do not redo it on your own: ask the user in one line whether to run its wrap-up or to mark it done (post the marker).
 
 ```bash
 git fetch origin main develop
@@ -243,7 +255,7 @@ On the user's confirmation:
 
 The ticks are the durable state: a re-run after the session died finds them in the PR body and does not ask again. The user may also tick the boxes on GitHub directly — that counts as confirmation. With no unchecked **Before deploy** item, this sub-step is a silent pass-through.
 
-**This command is resumable.** Re-running it after a session dies is safe: step 3 finds the existing release PR instead of creating a second one, and a PR that merged while you were away is detected here (`state=closed`, `merged=true`) — in that case skip to step 5's local sync and carry on to steps 5.5–7. Never open a second release PR.
+**This command is resumable.** Re-running it after a session dies is safe: step 3 finds the existing release PR instead of creating a second one, and a release PR that merged while you were away is caught by step 1, which finishes its wrap-up (step 5's local sync, then steps 5.5–7) before anything else. Never open a second release PR.
 
 #### 4.1. The PR head must be the commit the regression tested (only with `BDD: on`)
 
@@ -323,11 +335,7 @@ git pull --ff-only origin develop
 
 Otherwise: a merge commit on `PROD_BRANCH` triggers a production deploy whose success the merge does not prove. Confirm the promoted code is **live** with the project-local `DEPLOY_VERIFY_SKILL`, run as an **isolated subagent** (deploy-log polling is noisy).
 
-Resolve the merge commit SHA (the merge commit now on `PROD_BRANCH`):
-
-```bash
-git rev-parse <PROD_BRANCH>
-```
+Use the release PR's own merge commit: the `merge_commit_sha` field from `mcp__github__pull_request_read(method=get, …, pullNumber=<PR>)`. Do not use `git rev-parse <PROD_BRANCH>`. It is the same commit only if nothing else reached `PROD_BRANCH` since, for example a hotfix.
 
 Then dispatch the subagent, pointing it at the `DEPLOY_VERIFY_SKILL` for the production environment:
 
@@ -396,6 +404,16 @@ Return to the user in one message:
 - with `BDD: on`: the regression result (`<passed>/<total>`), the evidence link from step 6.5 or the local report path, and any shipped issue marked `⚠ no scenario`;
 - **if `<PROD_STEPS>` has After-deploy items:** `Теперь сделай после деплоя:` + the list (`#N — <item>`), and ask to say «сделал» when done — the labels stay on those issues until then;
 - one-line note that `PROD_BRANCH` and `DEV_BRANCH` are synced locally.
+
+Then post the wrap-up marker on the release PR. Step 1 of the next run uses it to tell a finished release from one that merged unattended:
+
+```
+mcp__github__add_issue_comment(owner=<OWNER>, repo=<REPO>, issue_number=<PR>,
+  body="Release wrap-up done: deploy verdict <verdict or n/a>, evidence <url or local or n/a>.
+<!-- issue-flow:release-wrapup-done -->")
+```
+
+Post it last, after steps 5.5–6.5 finished or failed. A failed step is written into the comment, not retried silently.
 
 ## Forbidden
 

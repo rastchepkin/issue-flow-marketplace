@@ -5,7 +5,9 @@
 // was done (When), this is the result (Then)". API scenarios (tagged @api) have no page; their steps attach
 // the request and the response instead, via attachExchange().
 //
-// Written against playwright-bdd 9.x (`$testInfo.attach` inside AfterStep). playwright-bdd maps the
+// Needs playwright-bdd >= 9.1. In 9.0.x AfterStep runs only after a step that passed, so a failed step
+// gets no screenshot. 9.1 runs it after a failed step too and sets `$step.error` (checked in 9.1.0 and 9.2.1).
+// `$testInfo.attach` inside AfterStep: playwright-bdd maps the
 // attachment to the step that just ran, so the Cucumber HTML report shows it under that Given/When/Then.
 // On 10.x, `$step.attach(...)` is the newer equivalent.
 import { test as base, createBdd } from 'playwright-bdd';

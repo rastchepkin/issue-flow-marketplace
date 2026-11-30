@@ -138,12 +138,14 @@ runs in `<USER_LANGUAGE>` (also set as `USER_LANGUAGE` in `.claude/flow.config.m
 
 - Task branches are created **from `DEV_BRANCH`**, not `PROD_BRANCH`.
 - Branch name: `feat/<N>-<kebab-summary>` (feature) or `fix/<N>-<kebab-summary>` (bug), `<N>` = issue number.
-- PR opened **against `DEV_BRANCH`**; body must contain `Closes #<N>` — it closes the issue on merge, which is what moves the board card to **Done**.
+- PR opened **against `DEV_BRANCH`**; body must contain `Closes #<N>`.
 - Release to `PROD_BRANCH` via a separate `DEV_BRANCH → PROD_BRANCH` PR (`/issue-flow:push-to-prod`),
   merged as a **merge commit**, not squash — keeps `DEV_BRANCH` history reachable so the next release
   doesn't hit add/add conflicts.
-- `Closes #<N>` in a **feature** PR is mandatory: it closes the issue on merge, which is what moves the
-  board card to **Done**. A **release** PR lists its issues plainly instead — they are already closed.
+- `Closes #<N>` in a **feature** PR is mandatory: it is how `/push-to-prod` knows what a release ships.
+  It does **not** close the issue: GitHub honours closing keywords only in PRs into the default branch
+  (`PROD_BRANCH`). `/work-on-issue` closes the issue explicitly after the merge, and that moves the board
+  card to **Done**. A **release** PR lists its issues plainly instead — they are already closed.
 - **Never** `git push --force` to `PROD_BRANCH`/`DEV_BRANCH`. **Never** `--no-verify` without explicit request.
 
 ## MCP and GitHub operations
