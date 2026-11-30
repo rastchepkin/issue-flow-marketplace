@@ -4,15 +4,27 @@
 #
 # Two things here are load-bearing — do not rename them casually:
 #
-#   1. `name: CI` on the JOB. GitHub reports the check under the job's name, and that is the
-#      string you put in flow.config as CI_CHECK_NAME and add to the branch-protection
-#      "required status checks" list. Change one, change all three.
+#   1. The job id `CI` (under `jobs:`). The job has no `name:`, so GitHub reports the check
+#      under its id, and that is the string you put in flow.config as CI_CHECK_NAME and add to
+#      the branch-protection "required status checks" list. Change one, change all three (if
+#      you add a `name:` to the job, the check is reported under that name instead).
 #   2. The `pull_request` trigger on both long-lived branches. `/work-on-issue` waits on this
 #      check before merging into DEV_BRANCH, and `/push-to-prod` waits on it for the
 #      DEV_BRANCH → PROD_BRANCH release PR.
 #
 # A matrix turns one check into several named `CI (3.12)`, `CI (20)` etc. — then those are the
 # names to require, not a bare `CI`. Keeping a single job is simpler and is what this example does.
+#
+# Security defaults:
+#   - `permissions: contents: read`: the job's GITHUB_TOKEN can read the code and nothing else. Widen it
+#     only in the job that needs more (a `permissions:` block on that job).
+#   - Third-party actions are pinned to a full commit SHA, with the release in a comment. A tag like
+#     `@v4` can be moved to other code by whoever controls the action's repo; a SHA cannot. To bump
+#     one: `gh api repos/<owner>/<action>/git/ref/tags/<tag>` (for an annotated tag, follow
+#     `.object.url` once more to the commit) and replace the SHA and the comment. Dependabot
+#     (`package-ecosystem: github-actions`) keeps pinned SHAs current for you.
+#   - Never use `pull_request_target` here, and never interpolate `${{ github.event.* }}` (PR titles,
+#     branch names, issue text) straight into a `run:` line; pass it through `env:` instead.
 
 name: CI
 
@@ -22,19 +34,24 @@ on:
   push:
     branches: [develop, main] # optional: also validate what actually landed
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a PR cancels that PR's older run. Pushes to develop/main are never cancelled,
+  # so every commit that landed gets its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   CI:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # ── Python (uv) ────────────────────────────────────────────────────────
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
       - run: uv sync --all-extras --dev
@@ -48,7 +65,7 @@ jobs:
         run: uv run pytest
 
       # ── Node / TypeScript (delete if there is no frontend) ─────────────────
-      # - uses: actions/setup-node@v4
+      # - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       #   with:
       #     node-version: '20'
       #     cache: npm

@@ -1,8 +1,8 @@
 # APPLY.md — installing the issue-flow plugin into this project
 
 You are an agent installing the `issue-flow` plugin into the repo you're running in. Goal: the
-commands `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:report`,
-`/issue-flow:push-to-prod` (and, optionally, `/issue-flow:spec-to-issues` on top of Spec Kit) run end-to-end against this repo's GitHub, driven by a per-project
+core commands `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:report`,
+`/issue-flow:push-to-prod`, `/issue-flow:batch-work` (and, optionally, `/issue-flow:spec-to-issues` on top of Spec Kit, the BDD and deploy-verification helpers) run end-to-end against this repo's GitHub, driven by a per-project
 `.claude/flow.config.md`. Work through the phases in order. Where a value isn't inferable from the
 repo, **ask the user** (questions are batched in Phase 1) — don't invent project facts.
 
@@ -20,6 +20,16 @@ repo, **ask the user** (questions are batched in Phase 1) — don't invent proje
    usually the prod branch). Common pairs: `develop`/`main`, `dev`/`main`. Confirm in Phase 1.
 3. **Existing files.** Note whether `.claude/`, `.mcp.json`, `CLAUDE.md`, `.github/` already exist —
    you'll merge, not overwrite.
+4. **Windows.** The commands' fenced ```bash blocks are written for a POSIX shell. On Windows, run them
+   through the **Bash tool (Git Bash)**, never through PowerShell: the permission rules are `Bash(...)`
+   rules, and PowerShell parses `&&`, `$VAR`, quotes and here-strings differently. Two more settings
+   save trouble later:
+   - `git config core.longpaths true` in the repo. The BDD steps create worktrees under
+     `.issue-flow/worktrees/` and install `node_modules` there, which easily passes Windows' 260-character
+     path limit.
+   - Commit messages: in PowerShell 5.1, `git commit -m @'…'@` breaks on double quotes inside the message
+     (they reach git unescaped). Write the message to a file and use `git commit -F <file>` instead. The
+     commands themselves only commit from the Bash tool, where `-m` with a heredoc is fine.
 
 ## Phase 1 — Gather the per-project values (ask the user once)
 
@@ -39,6 +49,7 @@ These become `.claude/flow.config.md`. Ask them together, with best-guess defaul
 | `SPEC_TESTS` / `SPEC_AUTHOR_MODEL` / `SPEC_MUTATION` | spec-driven tests: an isolated author writes frozen, traceable tests from the issue's spec; mutation survivors go back to that author | `on` (issues without a spec get one auto-drafted; `confirm` to approve drafts, `existing` to skip them) / `opus` / `on` (mutation self-skips while `MUTATION_*` tools are `none`) |
 | `BACKLOG_LABEL` | label marking "needed, but not now" | `status:backlog` |
 | `PROD_ACTION_LABEL` | label marking "needs a manual prod step"; blank disables the release gate | `prod:action-required` |
+| `ISSUE_AUTHOR_GATE` | `/work-on-issue` and `/batch-work` refuse to start autonomous work on an issue whose author is not `OWNER` / `MEMBER` / `COLLABORATOR` until the user says so | **`on`**, always on a public repo (anyone can open an issue there). `off` only on a private repo where every issue author already has write access |
 | `DEPLOY_VERIFY` | whether to poll a deploy after merge | default **`none`** unless the user has a deploy to verify |
 | `USER_LANGUAGE` | language of the commands' user-facing chat | ask; default English |
 | BDD regression? | whether to set up Phase 7.6 (`BDD_*` keys); where the app runs locally, and whether a deployed dev env exists | ask; default `BDD: off` |
@@ -65,7 +76,7 @@ Find this repo's real green-before-PR commands (don't keep the Python/uv default
    ```
    /plugin install issue-flow@issue-flow-marketplace --scope project
    ```
-3. Confirm the four commands appear (`/issue-flow:plan-issue`, …). If you edited the marketplace in
+3. Confirm the plugin's commands appear (`/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, … — eleven in all). If you edited the marketplace in
    the same session, run `/reload-plugins`.
 
 > Alternative without a marketplace (local testing only): `claude --plugin-dir <path>/plugins/issue-flow`.
@@ -91,7 +102,16 @@ Copy from `templates/` into the repo (merge where a file exists):
 2. **MCP** → merge `github.mcp.json`'s `github` server into the repo's `.mcp.json` (create if absent).
    Pick an env-var name for the PAT and reference it as `${...}` — never inline the token.
 3. **Settings** → merge `settings.example.json` into `.claude/settings.json`. Trim the `Bash(...)`
-   tooling allow-entries to the Phase-2 commands; keep the git + `mcp__github__*` entries.
+   tooling allow-entries to the Phase-2 commands; keep the git + `mcp__github__*` entries, and keep the
+   whole `deny` and `ask` lists. Besides force pushes and destructive git/`rm` forms, they stop the file
+   tools from reading `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.git-credentials`, `~/.netrc` and `.env` /
+   `.env.*` files (`.env.example`, `.env.sample` and `.env.template` stay readable), stop edits to
+   `.claude/settings*.json` and `.mcp.json`, and make every edit under `.github/workflows/` ask first.
+   On Windows the GitHub CLI keeps its token under `%APPDATA%\GitHub CLI`, so add
+   `Read(~/AppData/Roaming/GitHub CLI/**)` there. Once the deny list is active, the agent cannot edit
+   the settings file any more: later changes to it are made by hand. `WebFetch` stays allowed for every
+   domain; to narrow it, replace the bare `WebFetch` entry with `WebFetch(domain:<host>)` entries for
+   the hosts the project needs.
 4. **CLAUDE.md** → merge `CLAUDE.snippet.md`'s sections into the repo's `CLAUDE.md` (create if absent).
    The snippet points at `.claude/flow.config.md` for the moving parts, so little to substitute.
 5. **`.issue-flow/`** — the flow's own working directory in the repo:
@@ -225,7 +245,7 @@ The `curl` and `export` rules are pinned to the exact command text, so that `cur
 endpoints: replace every `<…>` placeholder with its value from flow.config, and write one copy of each rule
 per environment (`<ENV>` = `DEV`, then `PROD`). For example
 `Bash(curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors https://api.example.com/api/health/)`.
-Drop the logs rule when `LOGS_ENDPOINT_PATH` is `none`, and the export rule unless `PLAYWRIGHT_ENABLED: true`.
+Drop the logs rule when `LOGS_ENDPOINT_PATH` is `none`, and the export and `git restore` rules unless `PLAYWRIGHT_ENABLED: true`. The `git restore` rule is pinned to the one tracked spec file step 3.5 rewrites and puts back (only after checking it had no uncommitted changes); the base settings no longer allow `git restore` at all, because a broad rule would also allow discarding every uncommitted change in the tree.
 `Bash(sleep 30)` is the 30-second background wait between deploy polls (foreground `sleep` is blocked):
 
 ```json
@@ -234,6 +254,7 @@ Drop the logs rule when `LOGS_ENDPOINT_PATH` is `none`, and the export rule unle
   "Bash(curl -s -H \"X-Logs-Token: $<LOGS_TOKEN_ENV>\" \"<DEPLOY_<ENV>_BASE_URL><LOGS_ENDPOINT_PATH>?tail=200&level=ERROR\")",
   "Bash(export <PLAYWRIGHT_BASE_URL_ENV>=<DEPLOY_<ENV>_BASE_URL>)",
   "Bash(sleep 30)",
+  "Bash(git restore -- <PLAYWRIGHT_DIR>/<PLAYWRIGHT_SPEC>)",
   "mcp__dokploy__project-all",
   "mcp__dokploy__deployment-all",
   "mcp__dokploy__application-readLogs"
@@ -311,7 +332,7 @@ report, plus `bdd-trace.mjs`'s requirement → scenario → result table, is the
 | When | What runs | Where the evidence goes |
 |---|---|---|
 | `/work-on-issue` (each PR) | this issue's scenarios + the areas it touches (`BDD_PR_SCOPE`), locally | `BDD_DIR/bdd-reports/pr-<N>-<sha>/` (local), summary in the PR and the report comment |
-| `/push-to-prod` (each release) | the **full** regression against the deployed dev env (`BDD_RELEASE_TARGET`); red blocks the release | zip on a GitHub prerelease `regression-<sha7>` (`BDD_PUBLISH`), linked from the release PR |
+| `/push-to-prod` (each release) | the **full** regression against the deployed dev env (`BDD_RELEASE_TARGET`); red blocks the release | `index.html` + `report.json` on a GitHub prerelease `regression-<sha7>` (`BDD_PUBLISH`; private repos only unless you opt in), linked from the release PR |
 | `/regress` (on demand) | all / an area / an issue / a tag expression, local or dev | local |
 | `/bdd-backfill <area>` | pins existing behavior of an area after your sign-off, through an issue + PR | local + PR |
 
@@ -345,13 +366,18 @@ that gates production.
 6. **flow.config:** `BDD: on`, plus `BDD_DIR` and the commands. Use `BDD_RELEASE_TARGET: dev` only if
    `DEPLOY_DEV_BASE_URL` is set and that environment auto-deploys `DEV_BRANCH`. Otherwise use `local`.
    `BDD_PUBLISH: release-asset` needs `gh` with `contents: write` on the repo. It is free, and the assets stay
-   attached to their prerelease.
+   attached to their prerelease. Release assets are as visible as the repo, and the report's screenshots
+   show whatever the test accounts saw, so `/push-to-prod` publishes only on a private (or internal) repo.
+   On a public repo it keeps the evidence local unless you set `BDD_PUBLISH: release-asset-public`; set
+   that only when the test data is fake and nothing in the screenshots is sensitive. `BDD_PUBLISH: none`
+   never publishes. Set `BDD_WORKTREE_PORT` to a port nothing else on this machine uses (default `3999`):
+   the clean-worktree runs start their own app on it.
 7. **Backfill**, gradually: `/issue-flow:bdd-backfill <area>` for the areas that matter most or change most.
    New work fills the rest by itself.
 
 ## Phase 8 — Verify the install
 
-1. The four commands are listed and namespaced (`/issue-flow:…`).
+1. The plugin's commands are listed and namespaced (`/issue-flow:…`).
 2. `.claude/flow.config.md` exists and every key matches this repo (branches, gate commands).
 3. The GitHub MCP server connects (try a read, e.g. list issues).
 4. Dry-run: `/issue-flow:plan-issue` a tiny change → `/issue-flow:work-on-issue <N>` → confirm it
@@ -373,6 +399,11 @@ that gates production.
    and `/issue-flow:spec-to-issues`. You should get an epic, two sub-issues with `Blocked by` where the spec
    says `Depends on`, and a `docs(spec):` PR into `DEV_BRANCH`. `/issue-flow:work-on-issue <EPIC>` must refuse
    and point to `/issue-flow:batch-work <EPIC>`.
+9. Watch the dry-run for permission prompts. One case has not been confirmed in a live session yet: that
+   Claude Code approves a multi-line `( cd … ; … )` subshell block without a prompt when every command
+   inside it matches a rule (the BDD runs and the evidence publish use them). The docs say each subcommand
+   is matched on its own, and `scripts/check-permissions.mjs` assumes that. If such a block prompts here,
+   note which one, so the command can be split into separate calls.
 
 ---
 
