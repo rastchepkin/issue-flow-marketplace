@@ -1,0 +1,223 @@
+---
+description: Spec Kit feature (specs/NNN-*) → an epic issue plus one sub-issue per user story, ready for /work-on-issue. Default: sign-off first; -auto creates straight away.
+argument-hint: "[<feature dir> | <NNN>] [-auto] [-backlog]"
+model: sonnet
+---
+
+Turn a feature designed with **GitHub Spec Kit** (`/speckit-specify` → `/speckit-clarify` → `/speckit-plan`) into GitHub issues that `/issue-flow:work-on-issue` drives to merge: **one epic issue for the feature, one sub-issue per User Story**. A story is the right unit because Spec Kit already requires each one to be independently testable and shippable, which is exactly what one issue and one PR need.
+
+The split of responsibility:
+
+- **`specs/NNN-*/`** (committed to the repo) says *what and why* for the whole feature and holds the design: `spec.md`, `plan.md`, `data-model.md`, `contracts/`, `research.md`. It is documentation that lives next to the code.
+- **Each issue** is the *contract for one piece of work*, derived from the spec and linking back to it. `/work-on-issue` works from the issue, as always. The issue keeps the spec's IDs (`AC-4` in the spec is `AC-4` in the issue and `spec: #<N>/AC-4` in the test), so the trace runs spec → issue → test with no renaming.
+
+Spec Kit's `/speckit-tasks`, `/speckit-implement`, `/speckit-converge` and the `github` extension's `taskstoissues` are **not** part of this flow: the issue-flow implementer plans its own steps, and the tests are written by an isolated author from the issue, not by the agent that writes the code.
+
+Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remote get-url origin` (format `https://github.com/<OWNER>/<REPO>.git`).
+
+## Arguments
+
+- **feature** — a feature directory (`specs/003-photo-albums`), or just its number (`003`, resolved by globbing `<SPECS_DIR>/003-*`). If absent, read `feature_directory` from `.specify/feature.json` (Spec Kit's pointer to the active feature). Nothing resolves → stop and ask.
+- **`-auto`** — skip the sign-off (step 5) and create straight away, stopping only at a real fork.
+- **`-backlog`** — file every story issue with `BACKLOG_LABEL`. Without it, the sign-off asks per issue; under `-auto` without it, the P1 stories go to the active queue and the rest to the backlog.
+
+## Project config — read this first
+
+Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `USER_LANGUAGE`. If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+
+Sibling commands: `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:batch-work`, `/issue-flow:report`, `/issue-flow:push-to-prod`.
+
+## Steps
+
+### 1. Load the feature
+
+Read everything that exists in the feature directory `<DIR>`: `spec.md` (required — missing → stop), `plan.md`, `data-model.md`, `research.md`, `quickstart.md`, every file under `contracts/` and `checklists/`. Also read `.specify/memory/constitution.md` if present. Name the feature `<NNN>-<slug>` after the directory.
+
+### 2. Readiness gate (blocking)
+
+Stop and tell the user (in `USER_LANGUAGE`, with the Spec Kit command that fixes it) when:
+
+- `spec.md` still contains `[NEEDS CLARIFICATION` → run `/speckit-clarify`.
+- `plan.md` is missing → run `/speckit-plan`. Without a plan there is no interface for the test author to rely on. The user may answer "proceed without a plan"; then every issue's Interface line says so, and the test author derives it from "Proposed solution".
+- a file under `checklists/` has unchecked items the user has not waived → show them and ask: fix the spec, or proceed.
+- the spec has no User Stories → it cannot be split. Suggest `/issue-flow:plan-issue` for a single issue instead.
+
+### 3. Normalize the IDs (mechanical, written back to `spec.md`)
+
+The issue-flow spec template (`.specify/templates/overrides/spec-template.md`) already produces the format below. A spec written from Spec Kit's core template, or one that `/speckit-clarify` appended to, needs normalizing first:
+
+- Every acceptance scenario gets an `AC-<n>` ID, numbered across the **whole feature** in story order. Existing IDs are never renumbered; new ones take the next free number.
+- Every Edge Cases bullet gets an `EDGE-<n>` ID and a story scope `(USk[, USm])`. Infer the scope from what the bullet talks about. When it is genuinely cross-cutting, scope it to every story that can violate it.
+- Each story gets a `**Depends on**:` line. Infer it from the plan (shared foundation, entities a story needs that an earlier story creates). The default is `none`.
+- `## Risks` and `## Invariants` sections. **If they are missing, draft them**, because risks are the part agents skip and the part that matters most. Per story, ask how it could ship broken or be abused: wrong permission, race, double submit, partial failure, data loss, and above all regression of existing behavior. Read the code the plan touches, plus its callers and their tests, to find that behavior. Write `RISK-<n> [high|medium|low] (USk): <the failure, observable>` and `INV-<n> (USk…): <rule for every input>`. Keep it proportional: 1–3 risks per story, invariants only where a real one exists.
+- Anything that cannot be automated stays listed and gets `(manual: <reason>)`.
+
+Write the normalized `spec.md` back to disk. List every change you made (IDs assigned, scopes inferred, risks drafted) for the sign-off. They become part of the spec the user approves.
+
+### 4. Cross-artifact check (replaces `/speckit-analyze`, which requires `tasks.md`)
+
+Check, and list what you find for the sign-off:
+
+- **FR coverage.** Every `FR-*` is realized by at least one story. Map each FR to the story or stories whose acceptance scenarios exercise it. An FR no story covers is either missing an AC or out of scope; ask which.
+- **AC coverage.** Every `AC-*` belongs to exactly one story.
+- **Plan vs spec.** An entity or endpoint the plan introduces that no story needs, or a story whose behavior needs something the plan/contracts do not define.
+- **Constitution.** A plan decision that violates a MUST principle and is not justified in `plan.md`'s Complexity Tracking.
+- **Story size.** A story that the plan shows to be several days of work, or that touches most of the codebase. Suggest splitting it in the spec (`/speckit-specify` refinement) before issuing.
+
+A finding here is a fork in the default mode (ask). Under `-auto`, only an uncovered FR or a constitution violation stops; the rest is reported in the final message.
+
+### 5. Draft the issues
+
+**Idempotency first.** Search for issues already created from this feature. Every issue this command creates carries a marker comment `<!-- speckit:<DIR> -->` (epic) or `<!-- speckit:<DIR>#US<k> -->` (story):
+
+```
+mcp__github__search_issues(query="\"speckit:<DIR>\" in:body repo:<OWNER>/<REPO>", perPage=50)
+```
+
+An existing epic is reused; a story whose issue already exists is **not** recreated. For each existing story issue, compare the IDs the spec now assigns to that story with the IDs in the issue body. Report any drift (an ID added, removed or reworded since the issue was created), but **never edit the issue**: it is the contract, and the user decides whether to update it. An issue closed as `not planned` is a cancelled story; do not recreate it, and say so.
+
+Then do the topic dedup of `/issue-flow:plan-issue` step 3 (open issues; closed as `completed` and as `not planned`; open PRs) with the feature's keywords, and apply the same collision rules.
+
+**Epic** — title `[epic] <feature name>`, labels `[<EPIC_LABEL>]`:
+
+```markdown
+<!-- speckit:<DIR> -->
+## Problem / Why
+<2–5 lines from the spec: who needs this and why, distilled from the stories' "Why this priority">
+
+## Spec
+Feature spec: [`<DIR>/spec.md`](https://github.com/<OWNER>/<REPO>/blob/<DEV_BRANCH>/<DIR>/spec.md) · plan: [`plan.md`](https://github.com/<OWNER>/<REPO>/blob/<DEV_BRANCH>/<DIR>/plan.md)
+Work happens in the sub-issues, one per user story. This issue is not worked directly.
+
+## Success criteria (measured after release, not traced to tests)
+- SC-001: …
+
+## Out of scope / assumptions
+- <from Assumptions>
+```
+
+**One issue per story**, in priority order (P1 first, then by story number). Title `[feat] <story title>`. Labels `["type:feature"]`, plus `BACKLOG_LABEL` per step 6, plus `PROD_ACTION_LABEL` if it gets a Prod checklist. The body follows `feature_request.yml`, so `/work-on-issue` reads it like any other issue:
+
+```markdown
+<!-- speckit:<DIR>#US<k> -->
+## Problem / Why
+Part of #<EPIC> — user story US<k> (P<p>) of [`<DIR>/spec.md`](https://github.com/<OWNER>/<REPO>/blob/<DEV_BRANCH>/<DIR>/spec.md).
+<the story's narrative and "Why this priority">
+
+## Proposed solution
+<what changes for this story, from plan.md: modules/files, entities and endpoints it introduces or uses. Name existing code to reuse.>
+Implements: FR-00x, FR-00y   ← the FRs mapped to this story in step 4
+Independent test: <the story's "Independent Test">
+
+## Acceptance criteria
+- [ ] AC-4: Given …, when …, then …
+- [ ] AC-5: …
+
+## Verification spec
+Risks
+- RISK-2 [high]: …
+Edge cases
+- EDGE-3: …
+Invariants
+- INV-1: …
+Interface (what tests may rely on)
+- contracts: `<DIR>/contracts/<file>` — <the operations this story uses>
+- entities: `<DIR>/data-model.md` — <Entity, Entity>
+- `<module.function(...)>` (new | existing) — <only names the plan fixes>
+
+## Implementation plan (draft)
+<3–6 bullets from plan.md relevant to this story. The story that carries the shared foundation (schema, base models, config) lists it here.>
+
+## Dependencies
+Blocked by #<issue of the story this depends on>   ← omit the section when `Depends on: none`
+
+## Prod checklist
+<only the spec's Prod checklist items scoped to this story; omit otherwise>
+```
+
+Rules for the story body:
+
+- **Keep the spec's IDs exactly** (`AC-4` stays `AC-4`). Do not renumber per issue.
+- **Never write another story's ID anywhere in the body**, not even "EDGE-2 is handled in #12". `/work-on-issue` step 3.9 treats every `AC|RISK|EDGE|INV-<n>` in the body as declared by *this* issue, and a foreign ID would show up as uncovered. Refer to other stories by issue number only.
+- A cross-cutting `EDGE`/`RISK`/`INV` goes into every story issue it is scoped to. Each issue gets its own test for it, which is cheap insurance against the later story breaking it.
+- `(manual: …)` annotations are carried over verbatim.
+- Write in English, like every issue.
+- When `SPEC_TESTS` is `off`, drop the IDs' role as test targets but keep the AC list. Omit `## Verification spec`.
+
+The `blob/<DEV_BRANCH>/…` links resolve once the spec PR (step 7) merges.
+
+### 6. Sign-off (default mode only; skip under `-auto`)
+
+Show a compact, non-engineer-readable summary in `USER_LANGUAGE` and **wait**:
+
+```markdown
+Фича <NNN> «<name>» → эпик + <k> задач:
+
+1. [P1] <story title> — AC: <n>, рисков: <n>, граничных: <n>; зависит: —      → Todo
+2. [P2] <story title> — AC: <n>, …; зависит: №1                              → Backlog
+…
+
+ЧТО ПОПРАВИЛ В SPEC (шаг 3): <ID проставлены / риски составлены: RISK-1 …, RISK-2 …>
+ПРОВЕРКА (шаг 4): <все FR покрыты | FR-007 не покрыт ни одной историей — …>
+УЖЕ ЕСТЬ: <истории, по которым задачи уже заведены; расхождения со spec>
+РУЧНЫЕ ШАГИ В ПРОДЕ: <если есть, по задачам>
+
+—————
+Заводить так? Можно поменять очередь (Todo/Backlog) по каждой задаче или поправить spec.
+```
+
+On edits to the spec, update `spec.md` and re-show. The issues must match what was approved.
+
+### 7. The spec PR — the design lands in `DEV_BRANCH` first
+
+Every story branch is cut from `DEV_BRANCH`, and the test author reads `contracts/` and `data-model.md` from it, so the feature directory must be merged before any story is worked.
+
+```bash
+git fetch origin <DEV_BRANCH>
+git diff --quiet origin/<DEV_BRANCH> -- <DIR> .specify/memory/constitution.md && git ls-tree -r --name-only origin/<DEV_BRANCH> -- <DIR>/spec.md | grep -q .
+```
+
+- Exit 0 → the spec on `DEV_BRANCH` is already current. Skip to step 8.
+- Otherwise, if an open PR from `docs/spec-<NNN>-<slug>` exists, reuse it: check it out, commit the new changes, push. Else create one:
+
+  ```bash
+  git switch -c docs/spec-<NNN>-<slug> origin/<DEV_BRANCH>   # untracked/uncommitted spec files carry over
+  git add <DIR> .specify/memory/constitution.md               # only these paths; never `git add -A`
+  git commit -m "docs(spec): <NNN> <feature name>"
+  git push -u origin docs/spec-<NNN>-<slug>
+  ```
+
+  If `git switch` refuses because of conflicting local changes, stop and ask. Do not stash or discard the user's work.
+
+  Open the PR with `mcp__github__create_pull_request` (base `DEV_BRANCH`). The body names the epic with `Refs #<EPIC>`, **not** `Closes`: merging the design does not finish the feature. Create the PR after step 8, so the epic number is known.
+
+Merge it the way `/issue-flow:work-on-issue` step 6 does, gated on `CI_CHECK_NAME`: `AUTO_MERGE: true` → `gh pr merge <PR> --auto --squash` (same precondition warning); `false` → poll and merge via MCP. There is no review step: the spec was signed off in step 6, and the PR holds no code. If CI is still pending when you finish, say so. `/work-on-issue` refuses to start a story until this PR has merged.
+
+After it merges, switch back: `git switch <DEV_BRANCH> && git pull --ff-only origin <DEV_BRANCH>`.
+
+### 8. Create the issues
+
+1. The epic, unless step 5 found one: `mcp__github__issue_write(method=create, …, labels=[<EPIC_LABEL>])`. If the label does not exist, create it once with `gh label create <EPIC_LABEL> --color 5319e7 --description "Feature epic from a Spec Kit spec; worked via its sub-issues"` and retry. The same scoped label exception applies to `BACKLOG_LABEL` and `PROD_ACTION_LABEL` (see `/plan-issue` step 5).
+2. The story issues, in priority order, each created **as a sub-issue in the same call**: `mcp__github__issue_write(method=create, …, parent_issue_number=<EPIC>)`. Create the stories a story depends on first, so its `Blocked by #<N>` can name a real number. If a dependency points to a later-priority story, create that one earlier and say so in the final message.
+3. A previously existing story issue that is not yet a sub-issue of the epic: attach it with `mcp__github__sub_issue_write(method=add, issue_number=<EPIC>, sub_issue_id=<its id, not its number>)`.
+
+Then open the spec PR (step 7).
+
+### 9. Report
+
+One message in `USER_LANGUAGE`:
+
+- the epic URL, and each story issue as `#N [P1] title → Todo|Backlog`;
+- the spec PR URL and its state (merged / will merge on green CI / waiting for you);
+- anything from step 4 that was not resolved, and any drift from step 5;
+- the next step, in dependency order: `/issue-flow:batch-work <N1,N2,…>` (or `/issue-flow:batch-work <EPIC>`, which expands to the open sub-issues), or `/issue-flow:work-on-issue <N1>` for the first one.
+
+## Forbidden
+
+- Do not run `/speckit-tasks`, `/speckit-implement`, `/speckit-converge` or `speckit.github.taskstoissues` as part of this flow, and do not create issues from `tasks.md`.
+- Do not write tests or code, and do not put test code into an issue.
+- Do not add scope the spec does not contain. A gap you notice is a question for the sign-off, not an AC you invent.
+- Do not edit an existing story issue. Report drift; the user decides.
+- Do not put another story's IDs into a story issue (see step 5).
+- Do not use `gh` for issue/PR operations — only `mcp__github__*`. The scoped `gh` exceptions are creating a missing label and arming auto-merge on the spec PR.
+- Do not create plan files outside the feature directory (`.claude/plans/`, `*-plan.md` at the repo root). The Spec Kit feature directory is the one sanctioned design location.

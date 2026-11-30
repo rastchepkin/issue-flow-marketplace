@@ -108,6 +108,15 @@
 - SPEC_MUTATION: on          <!-- step 3.8: mutation over changed lines, and the AUTHOR adds tests that kill
                                   survivors. Self-skips while the MUTATION_* tools below are `none`. Slow, never blocking. -->
 
+## Spec Kit (optional; /issue-flow:spec-to-issues, and epic handling in /work-on-issue and /batch-work)
+<!-- For features too big for one issue: design them with GitHub Spec Kit (/speckit-specify → /speckit-clarify →
+     /speckit-plan), then /issue-flow:spec-to-issues turns specs/NNN-*/ into an epic issue plus one sub-issue per
+     user story, and merges the spec into DEV_BRANCH as a docs PR. Spec Kit's tasks/implement/converge are NOT used.
+     Setup: APPLY.md Phase 7.5. Harmless when Spec Kit is not installed: the keys are only read when a spec or an
+     epic is involved. -->
+- SPECS_DIR: specs           <!-- where Spec Kit writes feature directories -->
+- EPIC_LABEL: type:epic      <!-- label on the feature's parent issue; /work-on-issue refuses to work it directly -->
+
 ## Reviews (set each to `none` to skip that step)
 <!-- Both run as isolated sub-agents, dispatched in parallel, each returning only its reconciled
      findings — the raw review output never reaches the main flow's context. -->

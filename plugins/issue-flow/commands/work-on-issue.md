@@ -33,6 +33,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - test-change judge → `TEST_JUDGE`, `TEST_JUDGE_MODEL`, `TEST_PROTECTED_PATHS` (step 3.6)
 - spec-driven tests → `SPEC_TESTS` (`on` | `confirm` | `existing` | `off`), `SPEC_AUTHOR_MODEL` (steps 3.0, 3.9), `SPEC_MUTATION` (step 3.8, which also needs the `MUTATION_*` keys)
 - backlog label → `BACKLOG_LABEL` (step 1.5)
+- Spec Kit epics → `EPIC_LABEL` (default `type:epic`; steps 1 and 8.2)
 - manual prod steps label → `PROD_ACTION_LABEL` (step 3.7; blank disables it)
 - merge strategy → `AUTO_MERGE` (step 6)
 - deploy verification → run step 8.5 only if `DEPLOY_VERIFY` is not `none`, dispatching `DEPLOY_VERIFY_SKILL`
@@ -40,7 +41,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
-Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:batch-work`, `/issue-flow:ux-explore`.
+Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/issue-flow:spec-to-issues`, `/issue-flow:work-on-issue`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:batch-work`, `/issue-flow:ux-explore`.
 
 ## Mode
 
@@ -78,6 +79,17 @@ Study **body + all comments** — they may contain scope refinement, AC changes,
 - `state: open` → proceed normally.
 - `state: closed`, `state_reason: not_planned` → the issue was **cancelled**: someone decided it is no longer worth doing. Stop and ask the user whether to reopen it before doing anything else; quote the closing comment if there is one. Never silently work a cancelled issue — that is the one case where the board and the issue agree the work should not happen.
 - `state: closed`, `state_reason: completed` → already done. Say so and stop, unless the user is explicitly asking for follow-up work (then the right move is a new issue, not this one).
+
+**Epics are not worked directly.** If the issue carries `EPIC_LABEL` (default `type:epic`), it is a feature created by `/issue-flow:spec-to-issues`, and the work lives in its sub-issues. List them with `mcp__github__issue_read(method=get_sub_issues, …)`, tell the user in one line which are still open, suggest `/issue-flow:batch-work <EPIC>` (it expands to the open sub-issues in order), and stop.
+
+**Spec Kit design docs.** If the body contains a marker `<!-- speckit:<DIR>#US<k> -->`, the issue is one user story of a Spec Kit feature, and `<DIR>` (e.g. `specs/003-photo-albums`) holds its approved design: `spec.md`, `plan.md`, `data-model.md`, `contracts/`. Save `<DIR>` as `<SPEC_DIR>`. The design must already be on `DEV_BRANCH`, because the branch is cut from it and the test author reads it there:
+
+```bash
+git fetch origin <DEV_BRANCH>
+git ls-tree -r --name-only origin/<DEV_BRANCH> -- <SPEC_DIR>/spec.md | grep -q . || echo "spec not merged"
+```
+
+If it is not there, stop and say so in one line: the spec PR (`docs/spec-…` branch, opened by `/issue-flow:spec-to-issues`) has not merged yet. Also check the `## Dependencies` section: a `Blocked by #<M>` whose issue is still open is a stop as well. Name it, and suggest working `#<M>` first. The issue body remains the contract. When it and the design docs disagree, the issue wins and the disagreement goes into the PR body.
 
 While reading the comments, note whether a **`/report` comment already exists** (a comment whose body starts with `## What was done`) — step 2 needs that signal.
 
@@ -230,7 +242,7 @@ A spec drafted here is weaker than one a human signed off in `/plan-issue`. That
 
 The issue number in the tag keeps IDs from different issues apart, since every issue has its own `AC-1`.
 
-**Isolation.** Dispatch **one** sub-agent (`subagent_type=claude`, `model=<SPEC_AUTHOR_MODEL>`, default `opus`). Give it the issue (body + all comments) and the repo. Give it **nothing** of your own: no approach, no plan, no file list, not the step-1 notification. On a resume where the branch already has source changes but no spec commit, also pass `git diff --name-only origin/<DEV_BRANCH>...HEAD` and tell it not to open those files. Note in the PR body that independence was reduced.
+**Isolation.** Dispatch **one** sub-agent (`subagent_type=claude`, `model=<SPEC_AUTHOR_MODEL>`, default `opus`). Give it the issue (body + all comments) and the repo. Give it **nothing** of your own: no approach, no plan, no file list, not the step-1 notification. When step 1 found a `<SPEC_DIR>`, add the "Design docs" paragraph to its prompt (below). Those documents were approved before this issue existed, so they carry none of your reasoning. On a resume where the branch already has source changes but no spec commit, also pass `git diff --name-only origin/<DEV_BRANCH>...HEAD` and tell it not to open those files. Note in the PR body that independence was reduced.
 
 ```
 Agent(subagent_type="claude", model="<SPEC_AUTHOR_MODEL>", description="Write spec tests",
@@ -242,6 +254,9 @@ You are the TEST AUTHOR for issue #<N> in this repo. A different agent will impl
 
 The issue (body + all comments, verbatim):
 <…>
+
+<only when step 1 found a SPEC_DIR:>
+Design docs (read-only, approved before this issue was created): <SPEC_DIR>/spec.md, plan.md, data-model.md, contracts/. Treat `contracts/` and `data-model.md` as the authoritative interface: field names, request/response shapes, error codes. This issue is ONE user story of that spec. Test only the IDs this issue declares. Other stories have their own issues, and their IDs are not yours.
 
 Rules:
 1. Cover every ID in the issue: AC-*, RISK-*, EDGE-*, INV-*, except items marked `(manual: …)`.
@@ -559,6 +574,8 @@ You are the TEST AUTHOR for issue #<N>, hardening the spec tests you (or an earl
 
 The issue (body + all comments, verbatim): <…>
 The spec test files: <SPEC_FILES>
+<only when step 1 found a SPEC_DIR: the same "Design docs" paragraph as in step 3.0b>
+
 
 1. Run the `/issue-flow:mutation-test diff` procedure (read its command file and follow its `diff` scope), restricted to the spec tests plus the tests that cover the changed modules. Keep only survivors on lines this branch changed (`git diff origin/<DEV_BRANCH>...HEAD`).
 2. For each survivor, decide:
@@ -648,7 +665,7 @@ Closes #$ARGUMENTS
 
 ## Traceability
 <only if step 3.0 ran; omit otherwise>
-Spec source: from the issue (`/plan-issue`, human sign-off) | auto-drafted at step 3.0a, not reviewed by a human | auto-drafted and approved by the user (`confirm`).
+Spec source: from the issue (`/plan-issue`, human sign-off) | from Spec Kit `<SPEC_DIR>` user story US<k> (`/spec-to-issues`, human sign-off) | auto-drafted at step 3.0a, not reviewed by a human | auto-drafted and approved by the user (`confirm`).
 Spec tests by an isolated author: `<SPEC_SHA short>` (+ hardening `<sha>` if step 3.8 committed). Frozen: not edited by the implementer.
 
 | ID | Requirement / risk (short) | Tests | Status |
@@ -712,7 +729,9 @@ Then reconcile EVERY finding against the issue — the plan is the source of tru
   mcp__github__issue_read(method=get, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
   mcp__github__issue_read(method=get_comments, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
 
-A finding is `adequate` when it is a real, in-scope defect or a violation of CLAUDE.md / the issue's AC.
+If the repo has `.specify/memory/constitution.md` (Spec Kit's project principles), read it. If the issue body has a marker `<!-- speckit:<DIR>#US<k> -->`, also read `<DIR>/contracts/` and `<DIR>/data-model.md`.
+
+A finding is `adequate` when it is a real, in-scope defect or a violation of CLAUDE.md / the issue's AC. On lines this PR changed, a violation of a MUST / non-negotiable constitution principle is also `adequate`, and so is a deviation from the feature's contracts or data model that the issue does not justify.
 A finding is `rejected` when it: asks for behavior not in the AC (that is follow-up); contradicts an explicit decision in the issue body/comments; is pre-existing on lines this PR did not touch; or is a stylistic nitpick a linter/typechecker/CI already covers.
 
 Do not fix anything. Return exactly one JSON object as your final message, nothing else:
@@ -802,6 +821,22 @@ Immediately after merge, execute the `/issue-flow:report $ARGUMENTS` steps witho
 
 This is also the step a **resumed** run lands on when the PR merged while the session was away.
 
+### 8.2. Close the epic when its last story lands (Spec Kit features only)
+
+**Skip unless** the issue has a parent (`mcp__github__issue_read(method=get_parent, …)`) carrying `EPIC_LABEL`.
+
+Read the epic's sub-issues (`method=get_sub_issues`). If every one is closed (as `completed` or `not planned`), close the epic with `mcp__github__issue_write(method=update, …, state=closed, state_reason=completed)` and first post one comment with `mcp__github__add_issue_comment`:
+
+```markdown
+## Feature delivered to <DEV_BRANCH>
+All user stories are closed:
+- #<N> <title> — completed
+- #<M> <title> — not planned
+Success criteria (SC-*) are outcomes to measure after release; they are not covered by tests.
+```
+
+Otherwise do nothing, and mention the open stories in one line at step 9. Best-effort: a failure here never blocks the flow.
+
 ### 8.5. Verify the merge reached the running app (config-gated)
 
 **Skip this step entirely if `DEPLOY_VERIFY` is `none` in `.claude/flow.config.md`** (the common case) — there is nothing to poll.
@@ -838,6 +873,7 @@ Return to the user in one message:
 - URL of the posted report comment;
 - the deploy verdict from step 8.5 (one line: live on `DEV_BRANCH`, or the deploy issue to look at) — omit this line if `DEPLOY_VERIFY` is `none`;
 - briefly (1–2 lines): what is closed, what remains (if anything — that is follow-up, not the current task);
+- if the issue is a story of a Spec Kit epic: one line — the epic was closed (step 8.2), or which of its stories are still open;
 - if the issue has a `## Prod checklist`: one line — `Ручные шаги для прода записаны в #N — /push-to-prod напомнит.` plus anything still needed on the `DEV_BRANCH` environment.
 
 If the run instead ended at step 6a's hand-off (PR armed for auto-merge, CI still pending), the wrap-up is that one status line plus the note that re-running the command finishes the report — nothing else.

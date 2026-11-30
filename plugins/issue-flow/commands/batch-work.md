@@ -24,6 +24,7 @@ Keep machine-level tokens verbatim (do not translate them): JSON field values (`
 
 - **flags** — tokens starting with `-`. Recognized: `-no-merge`, `-bypass`, `-ask`, `-chain`, `-independent` (see Modes). `-bypass-low` is a deprecated alias for the default — accept it silently. An unknown `-token` → stop and ask.
 - **issue list** — the remaining tokens. Split by `,`, strip whitespace, validate every token is a positive integer. On parse failure (empty list, non-numeric token) — stop and ask the user (in Russian).
+- **epics expand in place.** An issue carrying `EPIC_LABEL` (default `type:epic`; a feature created by `/issue-flow:spec-to-issues`) is not worked itself. Replace it with its **open** sub-issues (`mcp__github__issue_read(method=get_sub_issues, …)`), in their listed order, which is the creation order: priority first, dependencies before their dependents. Drop duplicates if a sub-issue was also listed explicitly. Their `Blocked by #N` lines become `refs` in preflight, so the dependence graph treats them as related, and a blocked story waits for its blocker's real merge.
 
 Tasks run **strictly in order** as given. No parallelism: they share the same git working tree, and parallel branch checkouts would corrupt local state.
 

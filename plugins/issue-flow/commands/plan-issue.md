@@ -31,7 +31,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
-Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:batch-work`, `/issue-flow:ux-explore`.
+Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/issue-flow:spec-to-issues`, `/issue-flow:work-on-issue`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:batch-work`, `/issue-flow:ux-explore`.
 
 ## Mode
 
@@ -44,6 +44,8 @@ Behavior depends on the flag parsed in Arguments.
 - ambiguity of type (feature vs bug) that cannot be resolved from context.
 
 **default — product review.** Do **not** create the issue silently. First run the product-review pre-flow (step 0 below): UX exploration when the frontend is touched, a short discussion, and an explicit plan + AC sign-off. Only after the user approves do you proceed to steps 2–5. The duplicate/type forks above still apply (raise them during the discussion). All pre-flow output is in `USER_LANGUAGE`.
+
+**Too big for one issue? Route it to Spec Kit.** One issue is one PR. When the task is really a feature with **several independently shippable user journeys**, or it needs real design first (a new data model, new API contracts, a choice between technologies), and the repo has Spec Kit set up (a `.specify/` directory), say so before drafting anything, and recommend the Spec Kit route: `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` → `/issue-flow:spec-to-issues`, which yields an epic with one issue per story. The user decides. If they still want a single issue, continue here. Under `-auto`, do not stop: create the issue, and add one line to the final message suggesting the Spec Kit route. Without `.specify/` in the repo, skip this check.
 
 ## Steps
 

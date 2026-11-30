@@ -20,12 +20,26 @@ truth. The flow is provided by the `issue-flow` plugin; project-specific values 
    it ships, stops for any manual prod steps they carry, waits for CI, merges as a **merge commit** (not squash).
 
 Creating local plan files (`.claude/plans/*`, `notes/*` for active tasks, any `*-plan.md` at the repo
-root) is **forbidden**. The plan lives in the issue.
+root) is **forbidden**. The plan lives in the issue. The one sanctioned design location is a Spec Kit
+feature directory (`specs/NNN-*/`) for a large feature; see below.
 
 `/issue-flow:batch-work <N1,N2,…>` runs step 2 over several issues, one at a time, each in its own
 sub-agent. An issue that needs a human decision is **parked** (branch pushed, PR open, labelled
 `needs-decision`) and the batch continues — unless a later issue in the list depends on it, in which
 case it escalates instead.
+
+### Large features: designed in Spec Kit, delivered as issues
+
+When a feature is too big for one issue (several independently shippable user journeys, or real design
+work up front) and the repo has `.specify/`, it is designed with GitHub Spec Kit:
+`/speckit-specify` → `/speckit-clarify` → `/speckit-plan`. Then `/issue-flow:spec-to-issues` turns
+`specs/NNN-*/` into an **epic** (`type:epic`) plus **one sub-issue per user story**, and merges the spec into
+`DEV_BRANCH` as a `docs(spec):` PR. Each story issue keeps the spec's IDs (`AC-4` in the spec is `AC-4` in the
+issue and `spec: #N/AC-4` in the test) and links to the design docs, which the isolated test author uses as
+the interface. Work the stories with `/issue-flow:batch-work <EPIC>`. The epic itself is never worked, and it
+closes when its last story merges. The spec says what and why for the feature; each issue is the contract for
+its story. Spec Kit's `tasks` / `implement` / `converge` are not used, and no Spec Kit `git` extension (it
+would create its own branches).
 
 ### Tests come from the spec, not from the code
 

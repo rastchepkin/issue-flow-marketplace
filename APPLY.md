@@ -2,7 +2,7 @@
 
 You are an agent installing the `issue-flow` plugin into the repo you're running in. Goal: the
 commands `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:report`,
-`/issue-flow:push-to-prod` run end-to-end against this repo's GitHub, driven by a per-project
+`/issue-flow:push-to-prod` (and, optionally, `/issue-flow:spec-to-issues` on top of Spec Kit) run end-to-end against this repo's GitHub, driven by a per-project
 `.claude/flow.config.md`. Work through the phases in order. Where a value isn't inferable from the
 repo, **ask the user** (questions are batched in Phase 1) — don't invent project facts.
 
@@ -41,6 +41,7 @@ These become `.claude/flow.config.md`. Ask them together, with best-guess defaul
 | `PROD_ACTION_LABEL` | label marking "needs a manual prod step"; blank disables the release gate | `prod:action-required` |
 | `DEPLOY_VERIFY` | whether to poll a deploy after merge | default **`none`** unless the user has a deploy to verify |
 | `USER_LANGUAGE` | language of the commands' user-facing chat | ask; default English |
+| Spec Kit for large features? | whether to set up Phase 7.5 (`SPECS_DIR`, `EPIC_LABEL`) | ask; default no. Keep the keys at their defaults either way |
 
 ## Phase 2 — Detect the stack's gate commands
 
@@ -102,6 +103,7 @@ Copy from `templates/` into the repo (merge where a file exists):
    gh label create "status:backlog" --color ededed --force --description "Needed, but not scheduled yet"
    gh label create "needs-decision" --color fbca04 --force --description "Parked by /batch-work - waiting on a human decision"
    gh label create "prod:action-required" --color b60205 --force --description "Needs a manual step in production before/after release"
+   gh label create "type:epic"     --color 5319e7 --force --description "Feature epic from a Spec Kit spec; worked via its sub-issues"   # only with Phase 7.5
    ```
    `status:backlog` is applied by `/plan-issue` and removed by `/work-on-issue` step 1.5;
    `needs-decision` is applied by `/batch-work` when it parks a PR instead of stalling the batch;
@@ -204,6 +206,58 @@ and never live in the marketplace. For a **non-Dokploy** platform, write a proje
 `/issue-flow:mutation-test` (manual-only mutmut/Stryker) is also shipped; set the `MUTATION_*` keys in
 flow.config to point it at this project's critical modules, or leave the tools `none` to disable it.
 
+## Phase 7.5 — Spec Kit for large features (optional; ask the user)
+
+For a feature too big for one issue, design happens in [GitHub Spec Kit](https://github.com/github/spec-kit)
+and delivery stays in issue-flow:
+
+```
+/speckit-constitution (once) → /speckit-specify → /speckit-clarify → /speckit-plan
+   → /issue-flow:spec-to-issues    epic + one sub-issue per user story; specs/NNN-*/ merged to DEV_BRANCH as a docs PR
+   → /issue-flow:batch-work <EPIC> each story: isolated spec tests → TDD → PR → merge → report
+```
+
+Small tasks and bugs keep going through `/issue-flow:plan-issue`. Install only if the user wants this route.
+
+1. **Install the CLI** (needs `uv`; pin a release, the latest is shown on the repo's Releases page):
+   ```bash
+   uv tool install specify-cli --from git+https://github.com/github/spec-kit.git@v1.4.5
+   ```
+2. **Initialize in this repo** with the Claude Code integration. The skills land in `.claude/skills/speckit-*/`
+   and are invoked as `/speckit-specify` etc. `--no-model-invocation` keeps their descriptions out of
+   Claude's context. They are run by hand, so nothing is lost. Use `--script ps` on Windows without bash.
+   ```bash
+   specify init --here --force --integration claude --integration-options="--no-model-invocation"
+   ```
+3. **Do NOT install the `git` extension** (`specify extension add git`). It is not installed by default, and
+   it would create a `NNN-feature` branch on every `/speckit-specify`, which collides with issue-flow's
+   branch-per-issue from `DEV_BRANCH`. Without it, Spec Kit tracks the active feature in
+   `.specify/feature.json`, which `specify init` already gitignores. Do not install the `github` extension
+   either: its `taskstoissues` creates one title-only issue per task, which is far too fine-grained for an
+   issue that is one PR.
+4. **Install the issue-flow spec template** as a project-local override, which Spec Kit resolves ahead
+   of its core template:
+   ```bash
+   mkdir -p .specify/templates/overrides
+   cp <marketplace>/templates/speckit/spec-template.md .specify/templates/overrides/spec-template.md
+   ```
+   It numbers acceptance scenarios `AC-n` across the feature, gives edge cases `EDGE-n` IDs with a story
+   scope, adds `RISK-n` / `INV-n` sections and a per-story `Depends on`. `/issue-flow:spec-to-issues`
+   normalizes a spec written without it too, so the override is recommended, not required.
+5. **Constitution.** Run `/speckit-constitution` with the user. Make sure it does not contradict the flow,
+   and suggest including these principles:
+   - "Tests that define done are written from the spec by an isolated author before the code, and the implementer does not edit them."
+   - "Every change lands through a GitHub issue and a PR into `<DEV_BRANCH>` with green CI."
+
+   The code-review sub-agent in `/work-on-issue` reads `.specify/memory/constitution.md` and treats a
+   violated MUST principle as an in-scope finding.
+6. **Not used:** `/speckit-tasks`, `/speckit-implement`, `/speckit-converge`, `/speckit-analyze` (it
+   requires `tasks.md`; `/issue-flow:spec-to-issues` does its own cross-artifact check instead).
+   `/speckit-checklist` is fine to use, because the bridge refuses to issue a spec with unchecked
+   checklist items unless the user waives them.
+7. **Config + label:** keep `SPECS_DIR: specs` and `EPIC_LABEL: type:epic` in `.claude/flow.config.md`, and
+   create the `type:epic` label (Phase 6.1).
+
 ## Phase 8 — Verify the install
 
 1. The four commands are listed and namespaced (`/issue-flow:…`).
@@ -220,6 +274,11 @@ flow.config to point it at this project's critical modules, or leave the tools `
 6. Resumability check: interrupt the dry-run while CI is pending, then re-run
    `/issue-flow:work-on-issue <N>`. It must pick up where it left off (report only, if the PR merged
    meanwhile) rather than creating a second branch or PR.
+7. If Phase 7.5 was done: `/speckit-specify` a tiny two-story feature and check that it did **not** create a
+   branch, and that `spec.md` has `AC-n` / `EDGE-n` IDs (the override is active). Then run `/speckit-plan`
+   and `/issue-flow:spec-to-issues`. You should get an epic, two sub-issues with `Blocked by` where the spec
+   says `Depends on`, and a `docs(spec):` PR into `DEV_BRANCH`. `/issue-flow:work-on-issue <EPIC>` must refuse
+   and point to `/issue-flow:batch-work <EPIC>`.
 
 ---
 

@@ -31,7 +31,13 @@ discussion ──/issue-flow:plan-issue──▶ GitHub Issue ──/issue-flow:
                     │                   (-backlog ⇒            mutation survivors → back to the author;
                     │                    status:backlog)       every spec ID traced to a test (grep)
              /issue-flow:ux-explore                                           │
-             for UI-shaped work                                    test-change judge (sub-agent)
+             for UI-shaped work                                               │
+                                                                              │
+big feature (Spec Kit):                                                       │
+  /speckit-specify → /speckit-clarify → /speckit-plan                         │
+        └─/issue-flow:spec-to-issues──▶ epic + 1 sub-issue per user story ────┤
+                                        specs/NNN-*/ merged as a docs PR      │
+                                                                   test-change judge (sub-agent)
                                                                    code + security review (2 sub-agents, parallel)
                                                                               │
                                                                   green CI → merge to DEV_BRANCH
@@ -74,6 +80,33 @@ Three properties hold the flow together:
   instead of a prompt; the merge is handed to GitHub's auto-merge; and in `/batch-work`, an issue that
   does need a decision is parked as an open PR while the batch moves on.
 
+## Large features: Spec Kit for design, issue-flow for delivery
+
+One issue is one PR, which is too small a unit for a feature with several user journeys or real design
+work up front. For those, the flow plugs in [GitHub Spec Kit](https://github.com/github/spec-kit). Each tool
+keeps the half it is good at:
+
+| | Spec Kit | issue-flow |
+|---|---|---|
+| used for | `constitution`, `specify`, `clarify`, `plan` (+ `checklist`) | everything from the issue on |
+| produces | `specs/NNN-*/`: spec with user stories, plan, data model, contracts | issues, frozen spec tests, PRs, reports, releases |
+| not used | `tasks`, `implement`, `converge`, `analyze`, the `git` and `github` extensions | — |
+
+`/issue-flow:spec-to-issues` is the bridge. It takes the feature directory, assigns IDs, drafts the risks
+the spec lacks, and checks that every `FR-*` is covered by a story. It then creates an **epic plus one
+sub-issue per user story**, ordered by priority and dependency, and merges the spec into `DEV_BRANCH` as a
+docs PR. Stories map onto issues cleanly because Spec Kit already requires each one to be independently
+testable and shippable. The IDs carry through unchanged: `AC-4` in the spec is `AC-4` in the issue and
+`spec: #N/AC-4` in the test. The isolated test author gets the feature's `contracts/` and `data-model.md` as
+the interface. The code review checks the constitution. `/batch-work <EPIC>` works the stories, and the epic
+closes when the last one merges.
+
+Why not `/speckit-implement`? There, the agent that writes the code also writes the tests, from a task list
+where tests are optional. That is exactly the circularity this flow exists to prevent. Why not Spec Kit's
+`git` extension? It cuts a branch per feature, and issue-flow cuts one per issue. The extension is off by
+default, and it stays off. Setup: [APPLY.md](APPLY.md) Phase 7.5. The spec template override:
+`templates/speckit/spec-template.md`.
+
 ## What's in the box
 
 ```
@@ -84,6 +117,7 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │   ├── .claude-plugin/plugin.json           ← plugin manifest (no version → SHA-based auto-versioning)
 │   └── commands/                            ← the slash commands, shared verbatim across projects
 │       ├── plan-issue.md        ★ discussion → issue
+│       ├── spec-to-issues.md    ○ Spec Kit feature (specs/NNN-*) → epic + one issue per user story
 │       ├── work-on-issue.md     ★ issue → branch → TDD → PR → merge → report
 │       ├── report.md            ★ one final comment on an issue
 │       ├── push-to-prod.md      ★ cut a DEV→PROD release
@@ -94,6 +128,7 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 ├── templates/                               ← copied INTO each target project (NOT part of the plugin)
 │   ├── flow.config.example.md               → becomes the project's .claude/flow.config.md (the only per-project coupling)
 │   ├── CLAUDE.snippet.md                    → merge into the project's CLAUDE.md
+│   ├── speckit/spec-template.md             → .specify/templates/overrides/ (only if the project uses Spec Kit)
 │   ├── github/                              → copy into the project's .github/ (issue + PR templates, ci.example.yml)
 │   ├── github.mcp.json                      → merge the github server into the project's .mcp.json
 │   └── settings.example.json                → merge into the project's .claude/settings.json
@@ -129,7 +164,7 @@ session model — the strong (expensive) model is reserved for the work that act
 | Model | Commands | Why |
 |---|---|---|
 | **opus** | `work-on-issue` | writes/debugs code, drives the TDD loop, makes design calls — quality here = fewer failed iterations |
-| **sonnet** | `plan-issue`, `ux-explore`, `push-to-prod`, `report`, `mutation-test` | structured writing, UX reasoning, procedural orchestration with guardrails |
+| **sonnet** | `plan-issue`, `spec-to-issues`, `ux-explore`, `push-to-prod`, `report`, `mutation-test` | structured writing, UX reasoning, procedural orchestration with guardrails |
 | **haiku** | `batch-work`, `verify-deploy` | thin orchestrator / mechanical poll-and-compare — the heavy lifting lives in the sub-agents they spawn |
 
 Sub-agents get their model from the spawn, not the command frontmatter, so those are set explicitly:

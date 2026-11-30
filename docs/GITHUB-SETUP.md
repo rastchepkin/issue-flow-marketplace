@@ -48,7 +48,7 @@ Leave `main` as the repo's default branch.
 
 ## 2. Labels
 
-Five labels, all used by the commands:
+Five labels, all used by the commands (a sixth, `type:epic`, only if you use Spec Kit):
 
 ```bash
 gh label create "type:feature"   --color 1d76db --force
@@ -56,6 +56,7 @@ gh label create "type:bug"       --color d73a4a --force
 gh label create "status:backlog" --color ededed --force --description "Needed, but not scheduled yet"
 gh label create "needs-decision" --color fbca04 --force --description "Parked - waiting on a human decision"
 gh label create "prod:action-required" --color b60205 --force --description "Needs a manual step in production before/after release"
+gh label create "type:epic"      --color 5319e7 --force --description "Feature epic from a Spec Kit spec; worked via its sub-issues"   # only if you use Spec Kit
 ```
 
 | Label | Set by | Cleared by | Means |
@@ -64,6 +65,7 @@ gh label create "prod:action-required" --color b60205 --force --description "Nee
 | `status:backlog` | `/plan-issue` (flag `-backlog`, or the sign-off answer; default under `-auto`) | `/work-on-issue` when work starts | needed, but not now |
 | `needs-decision` | `/batch-work` when it parks a PR | you, when you decide | a PR is open and waiting on a human |
 | `prod:action-required` | `/plan-issue`, `/work-on-issue` step 3.7 (with a `## Prod checklist` in the issue body) | `/push-to-prod` once the checklist is fully ticked | going live needs a manual step — `/push-to-prod` won't deploy until the *Before deploy* items are done |
+| `type:epic` | `/spec-to-issues` on a Spec Kit feature's parent issue | — (`/work-on-issue` closes the epic when its last story merges) | a feature split into one sub-issue per user story; never worked directly |
 
 ## 3. Repo files
 
