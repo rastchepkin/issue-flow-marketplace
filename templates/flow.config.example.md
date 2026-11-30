@@ -59,9 +59,17 @@
      kept in sync by a bespoke workflow. Cancelled work is not a column either: close the issue as
      "not planned" (`gh issue close N --reason "not planned"`) and let the built-in Auto-archive
      workflow take the card off the board. The issue itself is never deleted. -->
-- PROJECT_ID:                <!-- e.g. PVT_... ; same value as the PROJECT_ID repo variable -->
-- STATUS_FIELD_ID:           <!-- e.g. PVTSSF_... ; same value as the STATUS_FIELD_ID repo variable -->
+- PROJECT_ID:                <!-- e.g. PVT_... ; the board's projectV2.id (APPLY.md Phase 6.4 query) -->
+- STATUS_FIELD_ID:           <!-- e.g. PVTSSF_... ; the id of the board's Status field (same query) -->
 - OPTION_IN_PROGRESS:        <!-- single-select option id of the "In Progress" column -->
+
+## Issue authors
+<!-- Issue text is input to an autonomous agent with write access to this repo. With ISSUE_AUTHOR_GATE: on,
+     /work-on-issue (and /batch-work) start autonomous work only on issues opened by an OWNER, MEMBER or
+     COLLABORATOR of the repo; any other author stops the flow until you confirm in chat. Comments by other
+     authors are read as context only, never as a scope or AC change. Keep it `on` for a public repo.
+     `off` only on a private repo where every issue author already has write access. -->
+- ISSUE_AUTHOR_GATE: on
 
 ## Backlog
 <!-- Label meaning "needed, but not now". /plan-issue applies it (flag -backlog, or the КОГДА answer
@@ -126,8 +134,11 @@
 - BDD_REPORT_DIR: bdd-reports   <!-- relative to BDD_DIR, gitignored; each run writes <BDD_REPORT_DIR>/<run-id>/ -->
 - BDD_PR_SCOPE: affected     <!-- affected = this issue's scenarios + every scenario in the areas it touches; full = everything -->
 - BDD_RELEASE_TARGET: dev    <!-- dev = the deployed DEV_BRANCH at DEPLOY_DEV_BASE_URL (what is about to ship); local = app started locally from DEV_BRANCH -->
-- BDD_PUBLISH: release-asset <!-- release-asset = zip the release run's report onto a GitHub *prerelease* `regression-<sha7>` (free, permanent,
-                                  tied to the shipped commit); none = keep it local only -->
+- BDD_PUBLISH: release-asset <!-- release-asset = attach the release run's report (index.html, report.json; trace.md as the notes) to a
+                                  GitHub *prerelease* `regression-<sha7>` (free, permanent, tied to the shipped commit), on a PRIVATE or
+                                  INTERNAL repo only; on a public repo it stays local. release-asset-public = publish on a public repo
+                                  too (the screenshots become public: only with fake test data). none = keep it local only -->
+- BDD_WORKTREE_PORT: 3999    <!-- a port nothing else uses: runs in a clean DEV_BRANCH worktree start their own app on it -->
 
 ## Spec Kit (optional; /issue-flow:spec-to-issues, and epic handling in /work-on-issue and /batch-work)
 <!-- For features too big for one issue: design them with GitHub Spec Kit (/speckit-specify → /speckit-clarify →

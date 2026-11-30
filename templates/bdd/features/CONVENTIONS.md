@@ -87,4 +87,4 @@ npx bddgen -c playwright.bdd.config.ts && npx playwright test -c playwright.bdd.
 `BDD_BASE_URL` points the run at a deployed environment. Without it, the config starts the app locally.
 `BDD_REPORT_DIR` chooses where the report goes. `node bdd-trace.mjs <report.json>` prints the
 requirement → scenario → result table. Reports stay local in `bdd-reports/` (gitignored). Only the
-pre-release full run, from `/push-to-prod`, is published, as a zip on a GitHub prerelease.
+pre-release full run, from `/push-to-prod`, is published, as release assets on a GitHub prerelease (private repos only, unless the config opts in).

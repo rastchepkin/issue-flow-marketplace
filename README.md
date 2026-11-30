@@ -93,7 +93,7 @@ issue #12  AC-4: Given an empty album, when I upload 3 photos, then it shows the
         └─ HTML report: a screenshot under the Given, the When and the Then
              └─ bdd-trace.mjs: | #12 AC-4 | Uploading photos… | upload.feature:14 | ✅ passed |
                   ├─ PR / report comment (local run, this issue's areas)
-                  └─ release PR ## Regression + zip on the `regression-<sha7>` prerelease (full run, published)
+                  └─ release PR ## Regression + report on the `regression-<sha7>` prerelease (full run; private repos)
 ```
 
 When an issue changes behavior a scenario pins, it says so under `## Changes scenarios`. The author rewrites
@@ -172,8 +172,8 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 1. **Publish the marketplace once.** Put the contents of this folder in a new git repo (e.g.
    `github.com/<you>/issue-flow-marketplace`) and push.
 2. **In each project**, tell the agent:
-   > Install the issue-flow plugin from `<marketplace-repo-url>` and set it up here — follow the project's
-   > `agent-flow-kit/APPLY.md` (or fetch APPLY.md from the marketplace repo).
+   > Install the issue-flow plugin from `<marketplace-repo-url>` and set it up here — follow
+   > `APPLY.md` from the marketplace repo.
 
    The agent adds the marketplace, installs the plugin, writes `.claude/flow.config.md` for this
    project's stack, installs the GitHub infra, and verifies the wiring.
