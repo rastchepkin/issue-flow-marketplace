@@ -122,7 +122,7 @@ Branch type: <branch_type from Step A>
    • related_ahead = false → PARK the task: make sure the work so far is not lost and is reviewable, then return `parked`. Concretely: commit what you have, `git push` the branch, and ensure a PR exists (open a DRAFT PR if you had not reached step 5 yet) whose body starts with `Closes #N` and states in one line why it is parked. Do NOT merge it and do NOT arm auto-merge. Add the label `needs-decision` to the PR if the label exists in the repo; skip silently if it does not.
    <MERGE BEHAVIOR — substitute one:>
    • related_ahead = true  → drive to the very end: wait for green CI, merge to DEV_BRANCH, auto-report, deploy-verify, per /work-on-issue steps 6–8.5. The next task branches from your merge, so it must actually be on DEV_BRANCH before you return.
-   • related_ahead = false, AUTO_MERGE true  → follow /work-on-issue step 6a: arm auto-merge (`gh pr merge <PR> --auto --squash`), including its required-status-checks safety read. Then do NOT poll and do NOT wait: return `armed` right away. Skip steps 7–8.5 — the parent handles the post-merge sweep, and the report is produced later by a resumed `/work-on-issue N`. The issue does **not** close on its own: the PR targets `DEV_BRANCH`, so GitHub ignores `Closes #N`. The parent closes it in the Step E sweep once the PR has merged.
+   • related_ahead = false, AUTO_MERGE true  → follow /work-on-issue step 6a: arm auto-merge (`gh pr merge --auto --squash <PR>` — flags first, PR number last, as step 6a requires), including its required-status-checks safety read. Then do NOT poll and do NOT wait: return `armed` right away. Skip steps 7–8.5 — the parent handles the post-merge sweep, and the report is produced later by a resumed `/work-on-issue N`. The issue does **not** close on its own: the PR targets `DEV_BRANCH`, so GitHub ignores `Closes #N`. The parent closes it in the Step E sweep once the PR has merged.
    • related_ahead = false, AUTO_MERGE false → wait for green CI and merge normally per step 6b, then steps 7–8.5. (Without auto-merge there is no way to hand the merge off, so the wait is unavoidable.)
    • -no-merge → STOP once the PR is open AND CI is green. Do NOT merge, do NOT arm auto-merge, do NOT run steps 7, 8, or 8.5. Treat existing-test changes as `-bypass` (apply automatically, never escalate, deny-list excepted) and capture the plain-language test-change cards from step 3.6 verbatim to return.
 3. When returning, respond with **exactly one** JSON object as the final message, nothing else:
@@ -161,7 +161,7 @@ Parse the JSON object the sub-agent returned.
   Resume from step <step> applying the user's decision. Follow the same rules as a fresh `/issue-flow:work-on-issue` run — including its step-2 resume detection — with the same "do not ask, escalate or park via JSON" override and the same MERGE BEHAVIOR block as before. Return the same JSON shapes on completion or further escalation.
   ```
 
-  Loop Step C until this N returns `done`, `parked`, or `failed`.
+  Loop Step C until this N returns a final status: `done`, `armed`, `done_no_merge`, `parked`, or `failed`. Handle it through its normal Step C branch above. Only another `escalation` sends you round the loop again.
 - **`status=failed`** → batch log, section *Провалено*: `#N — ПРОВАЛ: <reason>`. Ask the user (in Russian): continue with the remaining N's, or abort? Default: continue.
 
 ### Step D. Context hygiene between tasks

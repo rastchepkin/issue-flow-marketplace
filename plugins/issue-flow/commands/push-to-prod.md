@@ -249,7 +249,7 @@ The ticks are the durable state: a re-run after the session died finds them in t
 Arm auto-merge with the **merge-commit** method and let GitHub do it when the checks pass, so the release does not depend on this session staying alive:
 
 ```bash
-gh pr merge <PR> --auto --merge
+gh pr merge --auto --merge <PR>
 ```
 
 `--merge`, never `--squash` — see step 5 for why. The same precondition as in `/work-on-issue` step 6a applies: `--auto` only defers if `PROD_BRANCH` has **required status checks** in branch protection; with none, GitHub merges immediately and the CI gate is not real. Read the PR once right after arming: if it is already merged while `CI_CHECK_NAME` is still pending, say so plainly to the user and continue.
