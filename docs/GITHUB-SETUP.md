@@ -20,7 +20,7 @@ Everything here needs the `gh` CLI authenticated (`gh auth login`) with admin on
  open, status:backlog        ····filtered out····▶  (hidden from the Todo view)
  open                        ───────────────────▶   Todo
  open, work started          ───────────────────▶   In Progress
- closed by "Closes #N"       ───────────────────▶   Done
+ closed after merge          ───────────────────▶   Done
  closed as "not planned"     ····auto-archived···▶  (off the board, still searchable)
 
  Merged into develop but not live  →  the open develop → main release PR
@@ -170,7 +170,7 @@ requires code or a token:
 | Workflow | Configure as | Gives you |
 |---|---|---|
 | Item added to project | set Status → **Todo** | new issues land in Todo |
-| Item closed | set Status → **Done** | `Closes #N` on merge closes the issue → card goes to Done |
+| Item closed | set Status → **Done** | the flow closes the issue after the merge → card goes to Done |
 | Auto-archive items | filter `is:issue is:closed reason:"not-planned"` | cancelled work leaves the board without being deleted |
 
 Also turn on **Auto-add to project** (filter `is:issue is:open`) so you don't have to add cards by hand.
@@ -250,7 +250,7 @@ Run one small real task end to end:
 | The flow waits forever on CI | `CI_CHECK_NAME` ≠ the job name reported on the PR | `gh pr checks <PR>` and copy the exact name |
 | The PR merged before CI ran | no required status checks on the base branch | step 5b, then re-verify |
 | `gh pr merge --auto` errors | auto-merge not allowed on the repo | step 5a |
-| Card never leaves **In Progress** | the PR body has no `Closes #N`, so the issue never closed | fix the PR body; the flow treats this line as mandatory |
+| Card never leaves **In Progress** | the issue was not closed after the merge. Feature PRs target `develop`, not the default branch, so GitHub ignores their `Closes #N`, and `/work-on-issue` step 7a closes the issue instead | close it by hand. `/push-to-prod` also closes any shipped issue that is still open |
 | Card never reaches **Todo** | *Auto-add to project* / *Item added* workflows are off | step 7b |
 | Board step skipped with a warning | one of the three IDs in flow.config is blank | step 7d |
 | `/work-on-issue` refuses to start | the issue is closed as *not planned* — it was cancelled | reopen it deliberately, or plan a new one |

@@ -112,7 +112,7 @@ The project board uses GitHub's default three columns and no custom automation:
 | not scheduled | `status:backlog` label; the Todo view filters `-label:status:backlog` | `/plan-issue` sets it, `/work-on-issue` clears it |
 | Todo | on the board, no backlog label | built-in *Item added to project* |
 | In Progress | Status field | `/work-on-issue` step 1.5 |
-| Done | Status field | built-in *Item closed* (via the PR's `Closes #N`) |
+| Done | Status field | built-in *Item closed* (`/work-on-issue` closes the issue after the merge) |
 | cancelled | issue closed as **not planned** (`state_reason`) | a human: `gh issue close N --reason "not planned"` |
 
 Cancelled issues are **never deleted** — closing as *not planned* keeps them searchable

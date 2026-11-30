@@ -133,7 +133,7 @@ Copy from `templates/` into the repo (merge where a file exists):
    |---|---|---|
    | Auto-add to project | filter `is:issue is:open` | new issues appear without manual adds |
    | Item added to project | Status → **Todo** | they land in Todo |
-   | Item closed | Status → **Done** | the PR's `Closes #N` closes the issue on merge → Done |
+   | Item closed | Status → **Done** | the flow closes the issue after the merge → Done |
    | Auto-archive items | filter `is:issue is:closed reason:"not-planned"` | cancelled work leaves the board, the issue survives |
 
    Then, to let `/issue-flow:work-on-issue` flip the card to **In Progress** at step 1.5, fill the
@@ -347,7 +347,7 @@ that gates production.
 ### The contract that makes the flow work
 
 - **Issue = source of truth.** No local plan files. Plan lives in the issue body; result in the `/report` comment.
-- **`Closes #N` in a feature PR body** is mandatory — it closes the issue on merge, which is what moves the card to **Done**, and it is how push-to-prod knows what a release ships. A *release* PR lists its issues plainly instead; they are already closed.
+- **`Closes #N` in a feature PR body** is mandatory: it is how push-to-prod knows what a release ships. It does **not** close the issue. GitHub honours closing keywords only in PRs into the default branch (`PROD_BRANCH`), so `/work-on-issue` closes the issue explicitly after the merge, and that moves the card to **Done**. A *release* PR lists its issues plainly instead; they are already closed.
 - **Branch from `DEV_BRANCH`, PR into `DEV_BRANCH`, release `DEV_BRANCH → PROD_BRANCH`** as a **merge commit** (never squash the release).
 - **Autonomous by default**; stop only at real forks (ambiguous AC, merge conflict, unfixable red CI, security finding, a risky existing-test edit). Flags tune this: `/work-on-issue -ask` restores a human gate on every existing-test edit and `-bypass` removes it (except the deny-list, which `-bypass` never relaxes); `/batch-work -no-merge` runs an unattended night batch that opens PRs without merging, `-chain`/`-independent` override its dependence inference; `/plan-issue` without `-auto` runs a product review (UX + plan/AC sign-off) before creating the issue, and `-backlog` files it as `status:backlog` instead of the active queue.
 - **Spec tests are written first, by someone else, and frozen.** `/plan-issue` writes numbered AC plus a verification spec (risks, edge cases, invariants, interface). `/work-on-issue` has an isolated sub-agent turn it into tagged tests before any code, forbids the implementer from touching them, sends mutation survivors back to that author, and checks by grep that every ID has a test. The matrix lands in the PR and the report.

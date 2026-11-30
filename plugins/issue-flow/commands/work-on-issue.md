@@ -100,7 +100,7 @@ Send the user **one short message** (3–6 lines): task, AC, approach, affected 
 
 Right away — **before** the branch and PR exist — flip the issue's project card to **In Progress** so the board reflects that work has started.
 
-This is the **only** board move the flow performs by hand. The other two are GitHub's own built-in project workflows and need no code from us: *Item added to project → Todo*, and *Item closed → Done* (the PR's `Closes #N` closes the issue on merge, which fires it). "Work has started" has no native trigger, which is why this one step exists.
+This is the **only** board move the flow performs by hand. The other two are GitHub's own built-in project workflows and need no code from us: *Item added to project → Todo*, and *Item closed → Done* (step 7a closes the issue after the merge, and that fires it). "Work has started" has no native trigger, which is why this one step exists.
 
 **Clear the backlog label first.** Read `BACKLOG_LABEL` from `.claude/flow.config.md` (default `status:backlog`). That label means "needed, but not now"; taking the issue into work makes it false. Removing it is what keeps a board view filtered on `-label:<BACKLOG_LABEL>` honest:
 
@@ -164,8 +164,8 @@ Combine that with the report-comment signal from step 1 and re-enter at the matc
 | remote branch, no PR | checkout the branch; **step 3.0** if the spec applies and the branch has no `test(spec):` commit yet (a spec already written to the issue by 3.0a is reused, not redrafted). If a `test(char):` commit exists, resume 3.0c at the first missing commit: seam `refactor:`, then the second `test(spec):`. Else **step 3** — finish the work |
 | PR **open**, no code-review comment on it | **step 5.5** |
 | PR **open**, code-review comment present | **step 5.6** (the security review always re-runs on resume — it leaves no artifact to detect, and re-running a hard gate is the safe direction) |
-| PR **merged**, no `/report` comment on the issue | **step 8** |
-| PR **merged**, `/report` comment present | nothing to do — tell the user in one line and exit |
+| PR **merged**, no `/report` comment on the issue | **step 7a** (close the issue if still open), then **step 8** |
+| PR **merged**, `/report` comment present | **step 7a** if the issue is still open; otherwise nothing to do — tell the user in one line and exit |
 | issue **cancelled** (closed as `not_planned`) but a branch/PR exists | stop and ask. The work was abandoned after it started, so the open PR is now litter: offer to close the PR (leaving the branch — deleting it is the user's call). Do not merge and do not report. |
 
 Detect the code-review comment via `mcp__github__pull_request_read(method=get_comments, …)`. When resuming onto an existing branch, `git checkout <branch> && git pull --ff-only origin <branch>` first, and do **not** re-run steps the table says are already done.
@@ -753,7 +753,7 @@ Manual steps are tracked in the issue's `## Prod checklist`; `/push-to-prod` gat
 - [ ] docs/README updated if needed
 ```
 
-`Closes #$ARGUMENTS` is **mandatory** in the body. It is what makes GitHub close the issue when the PR merges, which in turn fires the built-in *Item closed → Done* project workflow. Without it the issue stays open and its card never leaves **In Progress**, and `/issue-flow:push-to-prod` cannot tell which issues a release contains.
+`Closes #$ARGUMENTS` is **mandatory** in the body. It links the PR to the issue, and `/issue-flow:push-to-prod` reads it to tell which issues a release contains. It does **not** close the issue on merge: the PR targets `DEV_BRANCH`, not the default branch, so GitHub ignores the keyword. Step 7a closes the issue explicitly.
 
 Save the PR number (`<PR>`) for the next steps.
 
@@ -873,7 +873,23 @@ git pull --ff-only origin <DEV_BRANCH>
 
 Do **not** delete the local feature branch automatically — leave it to the user.
 
-The merge closes the issue via `Closes #N`, and GitHub's built-in *Item closed → Done* workflow moves the card. Nothing to do here. Which issues are in `DEV_BRANCH` but not yet released is answered by the open `develop → main` release PR, not by a board column — `/issue-flow:push-to-prod` builds that list.
+#### 7a. Close the issue explicitly
+
+The PR's `Closes #N` will **not** close the issue. GitHub acts on closing keywords only in PRs that target the repo's **default branch**. That branch is `PROD_BRANCH` (`main`, see docs/GITHUB-SETUP.md), and this PR targets `DEV_BRANCH`. So close it yourself. Read the issue first, because a repo whose default branch *is* `DEV_BRANCH` will already have closed it:
+
+```
+mcp__github__issue_read(method=get, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
+```
+
+If it is still open:
+
+```
+mcp__github__issue_write(method=update, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS, state=closed, state_reason=completed)
+```
+
+Closing the issue fires GitHub's built-in *Item closed → Done* project workflow, which moves the card. It also tells `/issue-flow:push-to-prod` that the issue is merged and waiting for a release. That command's step 2.5 treats an open issue as "not merged yet" and skips its prod steps. Best-effort: if the call fails, say so in the wrap-up, with the issue number, so the user can close it by hand.
+
+Which issues are in `DEV_BRANCH` but not yet released is answered by the open `develop → main` release PR, not by a board column — `/issue-flow:push-to-prod` builds that list.
 
 ### 8. Auto-report
 
@@ -943,7 +959,8 @@ If the run instead ended at step 6a's hand-off (PR armed for auto-merge, CI stil
 - Never `git push --force` to `develop`/`main`.
 - Never `--no-verify`, `--no-gpg-sign`, or pre-commit bypass without explicit user request.
 - Never `base=main` for feature/bugfix branches.
-- Never open a PR without `Closes #N` in the body — the issue would never close and the card would never reach **Done**.
+- Never open a PR without `Closes #N` in the body — `/push-to-prod` would not know the release ships that issue.
+- Never finish a merged run with the issue still open (step 7a) — the card would never reach **Done**, and `/push-to-prod` would skip its prod steps.
 - Never work an issue closed as `not_planned` without the user reopening it first.
 - Never merge a PR before green CI — including via `--auto` on a branch with no required status checks (see the warning in step 6a).
 - Never merge a PR, or arm auto-merge, while the security review (step 5.6) has an unresolved finding — escalate to the user and stop.
