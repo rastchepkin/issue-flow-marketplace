@@ -73,6 +73,8 @@ mcp__github__pull_request_read(method=get, owner=<OWNER>, repo=<REPO>, pullNumbe
 
 Call the union `<ISSUES>`. For the release note this list is **descriptive**: a miss makes the note less complete, nothing more — it does not strand a project card, because the cards already moved to **Done** when each feature PR merged into `develop`. If the set comes out empty, say so in one line and carry on; do not stop to ask. (For manual prod steps a miss *does* matter — step 2.5 has its own safety net for that.)
 
+**Close any issue in `<ISSUES>` that is still open.** Feature PRs target `DEV_BRANCH`, which is not the default branch, so their `Closes #N` never closed anything. `/work-on-issue` step 7a closes the issue explicitly. A PR that merged without that step stays open: an `armed` batch PR whose report was never resumed, a backfill PR, or a run from before step 7a existed. Its PR has merged, so it ships in this release. Close each one with `mcp__github__issue_write(method=update, …, state=closed, state_reason=completed)` and list them in the wrap-up. Do this **before** step 2.5, which treats open issues as not merged.
+
 ### 2.5. Collect manual prod steps — the pre-deploy gate
 
 **Skip this step if `PROD_ACTION_LABEL` is blank in `.claude/flow.config.md`.**
@@ -96,7 +98,7 @@ Gather them for this release:
    mcp__github__search_issues(query="repo:<OWNER>/<REPO> label:<PROD_ACTION_LABEL>", perPage=50)
    ```
 
-   - **open** ones are not merged yet — they are not in this release; ignore them.
+   - **open** ones are usually not merged yet. Check before ignoring one: look for a merged feature PR the way the next bullet does. None found → not in this release, ignore it. Found, and its `merge_commit_sha` is not in `main` → it ships now, and only the derivation missed it. Close it as step 2 does, add it to `<ISSUES>` and to the checklist.
    - **closed** ones not in `<ISSUES>` → either the derivation missed them, or they shipped in an earlier release with an `After deploy` step never confirmed. Find the issue's merged feature PR (`mcp__github__search_pull_requests(query="repo:<OWNER>/<REPO> is:merged base:<DEV_BRANCH> \"#<N>\" in:body")`) and test its `merge_commit_sha` with `git merge-base --is-ancestor <sha> origin/main`. Not in `main` yet → it **is** in this release: add it to `<ISSUES>` and to the checklist. Already in `main` → carry its unchecked items as **leftovers from a previous release** and show them to the user in the same message, separately. If no PR is found, treat it as part of this release (the safe direction).
 
 Call the result `<PROD_STEPS>`. Values are never written into an issue or a PR — only the *name* of the variable/secret and *where* to set it. If you see an actual secret value in an issue body, do not copy it anywhere and tell the user to rotate it.
@@ -157,13 +159,13 @@ Promote `develop` to `main`.
 - [ ] Merge method: **Create a merge commit** (NOT squash) — preserves develop's history so the next release does not hit add/add conflicts
 ```
 
-Write the list for humans — these issues are **already closed** (each was closed by its own feature PR merging into `develop`), so do **not** use `Closes #N` here: it would be a no-op that reads as if the release closed them. Save the PR number as `<PR>`.
+Write the list for humans — these issues are **already closed** (by `/work-on-issue` step 7a, or by step 2 above), so do **not** use `Closes #N` here: it would be a no-op that reads as if the release closed them. Save the PR number as `<PR>`.
 
 ### 3.5. Full BDD regression — the release gate and its evidence (only with `BDD: on`)
 
 Feature PRs only ran their own areas, locally. Before `DEV_BRANCH` reaches production, the **whole** living regression runs once, against what is about to ship. A red scenario blocks the release. The green report, with a screenshot of every Given/When/Then step, is the evidence for every requirement in it.
 
-**Reuse first (resumability).** The run id is `release-<sha7 of origin/DEV_BRANCH>`. If `<BDD_DIR>/<BDD_REPORT_DIR>/<run-id>/trace.md` exists and its summary shows 0 failed and 0 not run, the run for this exact commit already passed. Reuse it and skip to the PR-body update below.
+**Reuse first (resumability).** The run id is `release-<sha7 of origin/DEV_BRANCH>`. If `<BDD_DIR>/<BDD_REPORT_DIR>/<run-id>/trace.md` exists and its summary shows **at least one scenario**, 0 failed and 0 not run, the run for this exact commit already passed. A summary of `0 scenarios` is a broken run (empty report, webServer that never started), not a pass: delete that run's directory and run again. Reuse it and skip to the PR-body update below.
 
 **Target** (`BDD_RELEASE_TARGET`):
 
@@ -182,7 +184,9 @@ node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "Release regression — $
 
 For `local`, copy the run's directory back to `<BDD_DIR>/<BDD_REPORT_DIR>/` in the main checkout before removing the worktree, so step 6.5 and later re-runs find it.
 
-**Red → stop, and do not merge.** Tell the user in `USER_LANGUAGE`, one line per failing scenario: the scenario, its feature file, the `@spec-<N>-<ID>` tags (so you can tell which issue's requirement broke; `@backfill` = older behavior pinned before the regression existed), the failing step, and the screenshot's place in the report. Recommend the fix route: a `[bug]` issue via `/issue-flow:plan-issue` for each distinct cause, worked into `DEV_BRANCH`, then re-run `/push-to-prod`. If the user explicitly decides to ship anyway, record that in the release PR body under `## Regression` ("shipped with N known failures: … — accepted by the user") and continue. Never skip a failure silently.
+`bdd-trace.mjs` exits non-zero when any scenario failed or did not run, **and when the report has no scenarios at all**. Treat all three as red.
+
+**Red → stop, and do not merge.** First, if an earlier run already armed auto-merge on this PR, disarm it: `gh pr merge --disable-auto <PR>`. Otherwise GitHub still merges the release on green CI and ships the regression. Run it every time you hit red. If `gh` answers that auto-merge is not enabled on the PR, nothing was armed. That is fine, carry on. Then tell the user in `USER_LANGUAGE`, one line per failing scenario: the scenario, its feature file, the `@spec-<N>-<ID>` tags (so you can tell which issue's requirement broke; `@backfill` = older behavior pinned before the regression existed), the failing step, and the screenshot's place in the report. Recommend the fix route: a `[bug]` issue via `/issue-flow:plan-issue` for each distinct cause, worked into `DEV_BRANCH`, then re-run `/push-to-prod`. If the user explicitly decides to ship anyway, record that in the release PR body under `## Regression` ("shipped with N known failures: … — accepted by the user") and continue. Never skip a failure silently.
 
 **Green, or accepted → write the result into the release PR body**, in a `## Regression` section placed after `## Ships`. Keep the section on re-runs, and replace its content:
 
@@ -205,7 +209,7 @@ Build the table from `trace.md`: for every issue in `<ISSUES>`, its `@spec-<N>-*
 
 Re-read the release PR body. If its `## Before deploy` section has **any unchecked item**, do **not** arm auto-merge and do **not** merge. A merge into `PROD_BRANCH` is what triggers the production deploy, and with `AUTO_MERGE: true` GitHub would merge on green CI before the user had a chance to act. So this check comes **before** 4a/4b, never after.
 
-If an earlier run already armed auto-merge on this PR (a new feature with prod steps landed in `develop` since then), disarm it first — `gh pr merge <PR> --disable-auto` — and say so in the message. Re-arming happens in 4a once the steps are done.
+If an earlier run already armed auto-merge on this PR (a new feature with prod steps landed in `develop` since then), disarm it first — `gh pr merge --disable-auto <PR>` — and say so in the message. Re-arming happens in 4a once the steps are done.
 
 Message the user in `USER_LANGUAGE`, plain words, grouped by issue, and end the turn:
 
@@ -338,15 +342,26 @@ So this step is just a check that the record is readable:
 
 The release run's report stays reachable for as long as the repo exists, with no extra infrastructure. It is attached to a GitHub **prerelease** that marks the shipped merge commit. It is a prerelease named `regression-…`, not a version: version tags stay the user's decision (see below).
 
+The tag is `regression-<sha7>`, where `<sha7>` is the short SHA of the `PROD_BRANCH` merge commit. It is built from the SHA only, with no date, so a re-run on any later day computes the same tag and finds the same release. Write the tag **as a literal** in every command, for example `regression-1a2b3c4`, never as `"$TAG"`. The permission rules in `.claude/settings.json` match the command's text, and only a literal `regression-…` matches them.
+
+First check whether it is already published:
+
+```bash
+gh release view regression-<sha7>
+```
+
+- **It exists** → the evidence is already published. Skip `create` and `upload`, and go straight to the links below.
+- **Not found** → publish it:
+
 ```bash
 cd <BDD_DIR>/<BDD_REPORT_DIR>
-TAG=regression-$(date +%Y%m%d)-<sha7 of the PROD_BRANCH merge commit>
-gh release view "$TAG" >/dev/null 2>&1 && echo "already published"     # resumability: then only fix the links below
-zip -qr "$TAG.zip" "<run-id>"      # index.html (screenshots embedded), report.json, trace.md
-gh release create "$TAG" --prerelease --target <PROD_BRANCH merge commit SHA> \
+zip -qr regression-<sha7>.zip "<run-id>"      # index.html (screenshots embedded), report.json, trace.md
+gh release create regression-<sha7> --prerelease --target <PROD_BRANCH merge commit SHA> \
   --title "Regression evidence — release <YYYY-MM-DD>" --notes-file "<run-id>/trace.md"
-gh release upload "$TAG" "$TAG.zip"
+gh release upload regression-<sha7> regression-<sha7>.zip
 ```
+
+If `create` succeeded earlier but `upload` did not, the release exists without its zip. In that case run only the `upload` line, with `--clobber`.
 
 (`gh` here is a scoped exception like arming auto-merge: the GitHub MCP server cannot create releases or upload assets. Without `zip`, on Windows, use `powershell Compress-Archive`.) If the zip exceeds 2 GB, the per-asset limit, upload `index.html` and `trace.md` separately instead.
 
