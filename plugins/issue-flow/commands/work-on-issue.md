@@ -1,6 +1,6 @@
 ---
 description: Autonomously drive an issue to merge into develop and publish a report — no per-step confirmations
-argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full]"
+argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full] [-mutation on|risk|off] [-bdd-port <port>]"
 model: opus
 ---
 
@@ -14,6 +14,8 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 
 - **`<N>`** — the single positive integer in `$ARGUMENTS`. **Everywhere below, `$ARGUMENTS` used as an issue number means `<N>`** (flags stripped) — in `#$ARGUMENTS`, `issue_number=$ARGUMENTS`, the branch name, `Closes #$ARGUMENTS`, and the `/report $ARGUMENTS` hand-off. If no integer is present, stop and ask.
 - **`-bdd-scope <issue | affected | full>`** — overrides `BDD_PR_SCOPE` for this run (step 3.5b). The token right after `-bdd-scope` is its value, not the issue number. Ignored when `BDD` is not `on`. `issue` runs only this issue's scenarios (`@spec-<N>-`). It exists for `/batch-work` with `BDD_BATCH_SCOPE: deferred`, which runs the area regression once on `DEV_BRANCH` after the batch instead of once per PR. Any other value → stop and ask.
+- **`-mutation <on | risk | off>`** — overrides `SPEC_MUTATION` for this run (step 3.8). `risk` runs the mutation hardening only when the issue's spec has a `RISK-n [high]` item. `/batch-work` passes `SPEC_MUTATION_BATCH` here. Any other value → stop and ask.
+- **`-bdd-port <port>`** — the port this run's BDD app uses, for runs that share the machine with other runs (`/batch-work` with `BATCH_PARALLEL` above 1). Every BDD run of this flow then exports `BDD_FRESH_SERVER=1 BDD_PORT=<port>`, and the step-3.5b `DEV_BRANCH` check uses `<port>+1` instead of `BDD_WORKTREE_PORT`. Without it, Playwright reuses whatever already listens on the default port, which may be another run's app on another branch.
 - **test-gate flags** — the other tokens starting with `-`. Only these are recognized; they change the **existing-test gate** (step 3.6) and nothing else:
   - **none (default)** — the gate runs the **test-change judge** (an isolated sub-agent). `low` risk is auto-accepted and recorded; `medium`/`high` stops and asks.
   - **`-ask`** — skip the judge; **any** edit or deletion of an existing test stops and asks. The strict pre-judge behavior, for work on critical code.
@@ -212,10 +214,11 @@ Note both values from the output: later steps use them as literals. The `( |$)` 
 **Clean slate — create the branch:**
 
 ```bash
-git checkout <DEV_BRANCH>
-git pull --ff-only origin <DEV_BRANCH>
-git checkout -b <type>/$ARGUMENTS-<kebab-summary>
+git fetch origin <DEV_BRANCH>
+git checkout -b <type>/$ARGUMENTS-<kebab-summary> origin/<DEV_BRANCH>
 ```
+
+Branch from `origin/<DEV_BRANCH>`, not from a local `<DEV_BRANCH>`. In a git worktree (parallel `/batch-work`), `git checkout <DEV_BRANCH>` fails because that branch is already checked out in the main tree. The step-5 `git push -u` sets the branch's real upstream.
 
 `<kebab-summary>` — a short 2–4 word English summary. **Never** branch from `main`, **never** work directly on `develop`/`main`.
 
@@ -307,7 +310,7 @@ BDD regression. Read <BDD_DIR>/features/CONVENTIONS.md first and follow it. Each
 - Drive the UI the way a user does, or use `@api` + `request` when the behavior has no UI. Reuse step definitions in features/steps/ first. New steps go into the area's steps file and import Given/When/Then from features/steps/fixtures.ts, which attaches a screenshot to every step.
 - Locators: role, label or visible text first. If you need a `data-testid` that does not exist yet, use it anyway and list it under `testids`. The implementer will add exactly those.
 - The issue's `## Changes scenarios`: rewrite exactly those scenarios to the new behavior, keep their existing tags, add this issue's tag, and list them under `changed_scenarios`. Touch no other existing scenario.
-- Red check, in a subshell so the shell stays at the repository root: `( cd <BDD_DIR> && <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "@spec-<N>-" )`. Each new or changed scenario must fail for the right reason: a missing element or a wrong outcome, not an undefined step or a syntax error.
+- Red check, in a subshell so the shell stays at the repository root: `( cd <BDD_DIR> && <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "@spec-<N>-" )`. <only when the run has `-bdd-port <P>`:> Put `export BDD_FRESH_SERVER=1 BDD_PORT=<P>` on its own line inside the subshell, before the test command, so the app this checkout starts is the one under test. Each new or changed scenario must fail for the right reason: a missing element or a wrong outcome, not an undefined step or a syntax error.
 
 Rules:
 1. Cover every ID in the issue: AC-*, RISK-*, EDGE-*, INV-*, except items marked `(manual: …)`.
@@ -455,6 +458,7 @@ First run `git rev-parse --short HEAD` as its own call and note the short SHA it
   cd <BDD_DIR>
   RUN=pr-<N>-<sha7>
   export BDD_REPORT_DIR=<BDD_REPORT_DIR>/$RUN
+  export BDD_FRESH_SERVER=1 BDD_PORT=<P>                    # only with -bdd-port <P>
   <BDD_GEN_CMD> && <BDD_TEST_CMD> --grep "<expression>"      # omit --grep for full
   node bdd-trace.mjs $BDD_REPORT_DIR/report.json --title "PR for #<N> ($RUN)" \
     --evidence "$BDD_REPORT_DIR/index.html (local)" --out $BDD_REPORT_DIR/trace.md
@@ -464,7 +468,7 @@ First run `git rev-parse --short HEAD` as its own call and note the short SHA it
 - **All green** → keep `$RUN` and `trace.md` for the PR body (step 5).
 - **A scenario of this issue is red** → the implementation is not done. Fix the code, never the scenario (step 3, rule 3).
 - **Any other scenario is red** → a regression this branch caused, unless the scenario is listed in `## Changes scenarios`, in which case the author already rewrote it. Fix the code. If the red scenario pins behavior that this issue really must change, and the issue does not say so, that is an AC/spec ambiguity fork (Mode): ask whether to add it to `## Changes scenarios`. If yes, update the issue, and the **author** rewrites the scenario.
-- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`. From the repository root: `git worktree add .issue-flow/worktrees/dev-check origin/<DEV_BRANCH>`. The worktree stays inside the project, in a gitignored directory, so working in it needs no extra permission. Install dependencies in it without leaving the repository root (`npm ci --prefix .issue-flow/worktrees/dev-check/<BDD_DIR>`, and the same for its app directory; a fresh worktree has no `node_modules`), then run the same subshell block as above with `cd .issue-flow/worktrees/dev-check/<BDD_DIR>` as its first line and `export BDD_FRESH_SERVER=1 BDD_PORT=<BDD_WORKTREE_PORT>` on its own line inside it, so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Remove that worktree from the repository root (`git worktree remove --force .issue-flow/worktrees/dev-check`; the installed dependencies are untracked). Do not fix it here. Note it in the PR body, and continue.
+- **Red on `DEV_BRANCH` too** (re-run that scenario on a clean worktree of `origin/<DEV_BRANCH>`. From the repository root: `git worktree add .issue-flow/worktrees/dev-check origin/<DEV_BRANCH>`. The worktree stays inside the project, in a gitignored directory, so working in it needs no extra permission. Install dependencies in it without leaving the repository root (`npm ci --prefix .issue-flow/worktrees/dev-check/<BDD_DIR>`, and the same for its app directory; a fresh worktree has no `node_modules`), then run the same subshell block as above with `cd .issue-flow/worktrees/dev-check/<BDD_DIR>` as its first line and `export BDD_FRESH_SERVER=1 BDD_PORT=<BDD_WORKTREE_PORT>` on its own line inside it (with `-bdd-port <P>`, use `<P>+1` instead of `BDD_WORKTREE_PORT`, because parallel runs must not share a port), so the worktree starts its own app. Without them, Playwright reuses whatever already listens on the default port, which is often this branch's dev server, and the "DEV_BRANCH" run would test this branch's code) → pre-existing. Remove that worktree from the repository root (`git worktree remove --force .issue-flow/worktrees/dev-check`; the installed dependencies are untracked). Do not fix it here. Note it in the PR body, and continue.
 
 The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-regression evidence is produced at `/push-to-prod`.
 
@@ -659,7 +663,7 @@ This step is **not a stop point** — the work continues. Tell the user in one l
 
 ### 3.8. Harden the spec tests against surviving mutants (config-gated, non-blocking)
 
-**Skip unless** step 3.0 ran, `SPEC_MUTATION` is `on`, and the matching `MUTATION_BACKEND_TOOL` / `MUTATION_FRONTEND_TOOL` for the changed source is not `none`.
+**Skip unless** step 3.0 ran, the mutation setting (`-mutation` when given, else `SPEC_MUTATION`) allows it, and the matching `MUTATION_BACKEND_TOOL` / `MUTATION_FRONTEND_TOOL` for the changed source is not `none`. `on` allows it. `risk` allows it only when the issue's spec has at least one `RISK-n [high]` item. `off` never allows it. Record a skip in the PR body as `Mutation hardening skipped: <reason>` (for `risk`: `no high risk in the spec`).
 
 A green spec suite can still let real bugs through. A **surviving mutant** in the code this branch changed is concrete evidence of that: a deliberate bug that no test catches. The fix belongs to the **test author**, not to you. You would write the test that fits your own code, which is the failure this whole design exists to avoid.
 
@@ -1022,6 +1026,8 @@ Sync `develop` locally:
 git checkout <DEV_BRANCH>
 git pull --ff-only origin <DEV_BRANCH>
 ```
+
+In a git worktree (the batch prompt says so), `<DEV_BRANCH>` is checked out in the main tree and the checkout fails. Run only `git fetch origin <DEV_BRANCH>` there, and use `origin/<DEV_BRANCH>` wherever a later step needs it.
 
 Do **not** delete the local feature branch automatically — leave it to the user.
 

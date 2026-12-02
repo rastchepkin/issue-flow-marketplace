@@ -118,12 +118,13 @@ Copy from `templates/` into the repo (merge where a file exists):
    - copy `templates/spec-trace.mjs` → `.issue-flow/spec-trace.mjs` and commit it. `/work-on-issue` step 3.9
      runs it (`Bash(node .issue-flow/spec-trace.mjs:*)` in the settings). If you adapt the test pathspecs of
      step 3.6 to this project, edit the `TESTS` array at the top of the script the same way;
-   - add these two lines to the repo's `.gitignore`:
+   - add these three lines to the repo's `.gitignore`:
      ```
      .issue-flow/scratch/
      .issue-flow/worktrees/
+     .issue-flow/logs/
      ```
-     `scratch/` holds the issue body step 3.9 reads. `worktrees/` holds the clean `DEV_BRANCH` worktrees the
+     `logs/` holds `/batch-work`'s run logs (JSONL, one per batch, for timing analysis). `scratch/` holds the issue body step 3.9 reads. `worktrees/` holds the clean `DEV_BRANCH` worktrees the
      BDD steps create (`/work-on-issue` 3.5b, `/push-to-prod` 3.5 `local`). Both stay inside the project, so
      working there needs no extra permission and no `permissions.additionalDirectories` entry. If the
      project's test runner scans dot-directories (Jest, Vitest), exclude `.issue-flow/` from it, so a

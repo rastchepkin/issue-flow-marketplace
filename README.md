@@ -78,7 +78,9 @@ Three properties hold the flow together:
   re-enters at the right step, so a dead or dormant session costs one re-invocation, not a restart.
 - **Nothing waits on a human that does not have to.** Low-risk test edits are judged by a sub-agent
   instead of a prompt; the merge is handed to GitHub's auto-merge; and in `/batch-work`, an issue that
-  does need a decision is parked as an open PR while the batch moves on.
+  does need a decision is parked as an open PR while the batch moves on. The batch waits on CI only right
+  before an issue that needs the merge, can run unrelated issues in parallel worktrees (`BATCH_PARALLEL`),
+  and writes a JSONL run log with per-step timings to `.issue-flow/logs/`.
 
 ## Given/When/Then all the way down: the BDD regression
 
@@ -209,8 +211,8 @@ session model — the strong (expensive) model is reserved for the work that act
 | Model | Commands | Why |
 |---|---|---|
 | **opus** | `work-on-issue`, `bdd-backfill` | writes/debugs code, drives the TDD loop, makes design calls — quality here = fewer failed iterations |
-| **sonnet** | `plan-issue`, `spec-to-issues`, `regress`, `ux-explore`, `push-to-prod`, `report`, `mutation-test` | structured writing, UX reasoning, procedural orchestration with guardrails |
-| **haiku** | `batch-work`, `verify-deploy` | thin orchestrator / mechanical poll-and-compare — the heavy lifting lives in the sub-agents they spawn |
+| **sonnet** | `plan-issue`, `spec-to-issues`, `regress`, `ux-explore`, `push-to-prod`, `report`, `mutation-test`, `batch-work` | structured writing, UX reasoning, procedural orchestration with guardrails; `batch-work` schedules issues around merges and parallel worktrees, too much state for haiku |
+| **haiku** | `verify-deploy` | mechanical poll-and-compare |
 
 Sub-agents get their model from the spawn, not the command frontmatter, so those are set explicitly:
 

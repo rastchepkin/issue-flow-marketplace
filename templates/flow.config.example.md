@@ -43,6 +43,19 @@
      Without (2), `--auto` merges IMMEDIATELY and the CI gate is silently bypassed. -->
 - AUTO_MERGE: false
 
+## Batch (/issue-flow:batch-work)
+<!-- With AUTO_MERGE: true the batch never waits on CI unless a later issue needs that merge: it arms auto-merge, works on
+     other issues, and waits (≤ ~45 min) only right before the dependent one. With BATCH_PARALLEL above 1, unrelated issues
+     (no shared files, no references) also run at the same time, each in its own git worktree.
+     Parallel needs a project whose tests can run twice at once on one machine: a separate test database per run, no
+     fixed ports in TEST_CMD / E2E. Give each run what it needs through WORKTREE_SETUP_CMD; {slot} is 1..BATCH_PARALLEL.
+     Allow that command in .claude/settings.json, or every task stops on a permission prompt.
+     Each batch writes a run log for later analysis to .issue-flow/logs/batch-<stamp>.jsonl (gitignored). -->
+- BATCH_PARALLEL: 1          <!-- 1 = one issue at a time in the main tree (default); 2–3 is a sensible maximum (tokens, rate limits, CPU) -->
+- WORKTREE_SETUP_CMD: none   <!-- run in each fresh worktree before work starts; required for BATCH_PARALLEL > 1, e.g.
+                                  `cp /abs/path/to/repo/.env .env && echo "TEST_DB_SUFFIX=_s{slot}" >> .env && npm ci && uv sync`
+                                  (an absolute path: where the harness puts an agent's worktree is not fixed) -->
+
 ## Project board (optional — used by /issue-flow:work-on-issue step 1.5 to move the card to "In Progress")
 <!-- The board uses GitHub's DEFAULT three columns: Todo / In Progress / Done. Two of the three
      moves are GitHub's own built-in project workflows and need nothing here:
@@ -114,8 +127,12 @@
         off       no spec tests anywhere; /plan-issue writes plain AC -->
 - SPEC_TESTS: on
 - SPEC_AUTHOR_MODEL: opus    <!-- the author defines "done"; same reasoning as the judge, so do not cheap out -->
-- SPEC_MUTATION: on          <!-- step 3.8: mutation over changed lines, and the AUTHOR adds tests that kill
-                                  survivors. Self-skips while the MUTATION_* tools below are `none`. Slow, never blocking. -->
+- SPEC_MUTATION: on          <!-- on | risk | off. step 3.8: mutation over changed lines, and the AUTHOR adds tests that kill
+                                  survivors. Self-skips while the MUTATION_* tools below are `none`. Slow, never blocking.
+                                  risk = only for issues whose spec has a RISK-n [high] item -->
+- SPEC_MUTATION_BATCH: risk  <!-- /batch-work only, overrides SPEC_MUTATION for each task (on | risk | off). risk keeps the
+                                  hardening where a surviving mutant is most costly and saves the slowest optional step on
+                                  the rest; cover those with a nightly /issue-flow:mutation-test. Missing key = SPEC_MUTATION. -->
 
 ## BDD regression (optional; playwright-bdd — /work-on-issue 3.0/3.5/3.9, /push-to-prod 3.5, /regress, /bdd-backfill)
 <!-- Every acceptance criterion is written Given/When/Then (always, BDD on or off). With BDD: on, each AC also becomes a
