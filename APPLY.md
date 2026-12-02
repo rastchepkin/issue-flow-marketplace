@@ -332,6 +332,7 @@ report, plus `bdd-trace.mjs`'s requirement → scenario → result table, is the
 | When | What runs | Where the evidence goes |
 |---|---|---|
 | `/work-on-issue` (each PR) | this issue's scenarios + the areas it touches (`BDD_PR_SCOPE`), locally | `BDD_DIR/bdd-reports/pr-<N>-<sha>/` (local), summary in the PR and the report comment |
+| `/batch-work` with `BDD_BATCH_SCOPE: deferred` | each PR: only its own scenarios; after the batch: the areas of every merged issue, once, on a clean `DEV_BRANCH` worktree | local; red scenarios in the batch log under *Ждёт решения*, with the issues that touched the area |
 | `/push-to-prod` (each release) | the **full** regression against the deployed dev env (`BDD_RELEASE_TARGET`); red blocks the release | `index.html` + `report.json` on a GitHub prerelease `regression-<sha7>` (`BDD_PUBLISH`; private repos only unless you opt in), linked from the release PR |
 | `/regress` (on demand) | all / an area / an issue / a tag expression, local or dev | local |
 | `/bdd-backfill <area>` | pins existing behavior of an area after your sign-off, through an issue + PR | local + PR |

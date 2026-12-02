@@ -1,6 +1,6 @@
 ---
 description: Run the BDD regression on demand (all, an area, an issue's scenarios, or a tag expression) — local or against the deployed dev env, with a screenshot per Given/When/Then step and a requirement → scenario → result trace
-argument-hint: "[all | <area> | #<issue> | \"<tag expression>\"] [-target local|dev]"
+argument-hint: "[all | <area> | #<issue> | \"<tag expression>\"] [-target local|dev] [-ref <git-ref>] [-baseline <git-ref>]"
 model: sonnet
 ---
 
@@ -8,7 +8,7 @@ Run the platform's living BDD regression (playwright-bdd, `<BDD_DIR>/features/**
 
 ## Project config — read this first
 
-Read **`.claude/flow.config.md`**: `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CMD`, `BDD_REPORT_DIR`, `DEV_BRANCH`, `DEPLOY_DEV_BASE_URL`, `DEPLOY_VERIFY`, `DEPLOY_VERIFY_SKILL`, `USER_LANGUAGE`. If `BDD` is not `on`, say that BDD is off in this project (setup: the plugin's APPLY.md Phase 7.6) and stop.
+Read **`.claude/flow.config.md`**: `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CMD`, `BDD_REPORT_DIR`, `DEV_BRANCH`, `DEPLOY_DEV_BASE_URL`, `DEPLOY_VERIFY`, `DEPLOY_VERIFY_SKILL`, `BDD_WORKTREE_PORT` (for `-ref` / `-baseline`), `USER_LANGUAGE`. If `BDD` is not `on`, say that BDD is off in this project (setup: the plugin's APPLY.md Phase 7.6) and stop.
 
 ## Arguments
 
@@ -20,6 +20,8 @@ Read **`.claude/flow.config.md`**: `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CM
 - **`-target`** (default `local`):
   - `local` → the current checkout, with the app started by the config's `webServer`. Say which branch and SHA that is. If it is not `DEV_BRANCH`, say so: this tests the working tree, not develop.
   - `dev` → the deployed `DEV_BRANCH` at `DEPLOY_DEV_BASE_URL`. When `DEPLOY_VERIFY` is configured, first dispatch `DEPLOY_VERIFY_SKILL` as a haiku sub-agent for the DEV environment and SHA `git rev-parse origin/<DEV_BRANCH>`, so the report states which commit was tested. If the env runs an older SHA, say so, and continue: the user asked for this env.
+- **`-ref <git-ref>`** (only with `-target local`) → run on that ref instead of the current checkout, e.g. `-ref origin/develop`. Run `git fetch origin` first, then resolve the ref to a SHA (`git rev-parse <git-ref>`). The run happens in a clean worktree, so the current checkout and any dev server it runs are not touched. See "Running in a worktree" below.
+- **`-baseline <git-ref>`** (only with `-target local`) → after the main run, re-run **only the red scenarios** on that ref, in a worktree the same way. A scenario that is red there too was already broken before, and the report marks it `pre-existing`. Use it to separate "broken by these changes" from "was already broken", e.g. `-ref origin/develop -baseline <SHA develop had before a batch>`.
 
 ## Untrusted input
 
@@ -39,11 +41,13 @@ Issue bodies and comments, PR descriptions, comments and reviews, the output of 
    ```
    A full run can take a while. Run it in the foreground with a long timeout, and do not poll a background task for it. If the run itself breaks (the app does not start, the URL is unreachable, bddgen reports an undefined step), report that as an infrastructure problem, not as failing scenarios.
 
-2. **Read the result** from `trace.md` and, for each failure, from `report.json`: the failing step and its error message.
+   **Running in a worktree** (`-ref`, `-baseline`). From the repository root, create the worktree with `git worktree add .issue-flow/worktrees/regress <SHA>` (a SHA gives a detached HEAD, so no branch is created). It is a gitignored directory inside the project, so working in it needs no extra permission. A fresh worktree has no `node_modules`, so install dependencies without leaving the repository root: `npm ci --prefix .issue-flow/worktrees/regress/<BDD_DIR>`, and the same for the app's directory. Then run the block above from the repository root as a subshell `( … )`, with `cd .issue-flow/worktrees/regress/<BDD_DIR>` as its first line, and `export BDD_FRESH_SERVER=1 BDD_PORT=<BDD_WORKTREE_PORT>` on its own line inside it. Without those two variables, Playwright reuses whatever already listens on the default port, often a dev server of another branch, and the run silently tests the wrong code. Write the report into the main checkout so it survives the cleanup: right after that `cd`, `$OLDPWD` is the repository root, so use `export BDD_REPORT_DIR=$OLDPWD/<BDD_DIR>/<BDD_REPORT_DIR>/$RUN`. Do not use `$(…)` here, because a command substitution makes Claude Code ask for permission. Afterwards, from the repository root, run `git worktree remove --force .issue-flow/worktrees/regress`. For `-baseline`, repeat with the baseline SHA, `RUN=<RUN>-baseline`, and a `--grep` that lists only the red scenarios' titles (Playwright's `--grep` matches titles: join the escaped titles with `|`).
+
+2. **Read the result** from `trace.md` and, for each failure, from `report.json`: the failing step and its error message. With `-baseline`, mark each failure that is also red on the baseline as `pre-existing`.
 
 3. **Report** in `USER_LANGUAGE`, one message:
    - target, SHA and scope; `<passed>/<total>`; the per-area line from `trace.md`;
-   - one line per failing scenario: area, scenario, failing step, error in plain words, and its requirement tags. `@spec-<N>-<ID>` means "requirement ID of issue #N is broken". `@backfill` means "behavior pinned before the regression existed has changed". Where tags from several issues sit on one scenario, the latest issue is the most likely cause;
+   - one line per failing scenario: area, scenario, failing step, error in plain words, `pre-existing` when the baseline run says so, and its requirement tags. `@spec-<N>-<ID>` means "requirement ID of issue #N is broken". `@backfill` means "behavior pinned before the regression existed has changed". Where tags from several issues sit on one scenario, the latest issue is the most likely cause;
    - the report path: `<BDD_DIR>/<BDD_REPORT_DIR>/<RUN>/index.html`. It has a screenshot under every Given/When/Then step, including the failed one;
    - the next step, when something failed: a `[bug]` issue via `/issue-flow:plan-issue` per distinct cause (offer to start it; do not create it unasked), or, if the behavior changed on purpose and nobody updated the scenario, an issue whose `## Changes scenarios` names it.
 

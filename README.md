@@ -99,6 +99,9 @@ issue #12  AC-4: Given an empty album, when I upload 3 photos, then it shows the
 When an issue changes behavior a scenario pins, it says so under `## Changes scenarios`. The author rewrites
 that scenario, and the scenario keeps the tags of every issue that shaped it. Any other red scenario is a
 regression. The full regression runs once per release, not per merge, and a red run blocks the release.
+In `/batch-work` with `BDD_BATCH_SCOPE: deferred`, each PR runs only its own scenarios, and the areas the
+batch touched run once on `DEV_BRANCH` after it. Red scenarios go to the batch log with the issues that
+touched their area.
 `/regress` runs it on demand, and `/bdd-backfill <area>` brings existing features in. Setup:
 [APPLY.md](APPLY.md) Phase 7.6. The templates are in `templates/bdd/`.
 
@@ -218,7 +221,8 @@ Sub-agents get their model from the spawn, not the command frontmatter, so those
 | security review | `work-on-issue` 5.6 | opus | hard gate before merge; a miss ships a vulnerability |
 | code review | `work-on-issue` 5.5 | opus | it must actually orchestrate the multi-agent review skill (~8–12 sub-agents); a lighter model tended to skip the fan-out and skim the diff itself |
 | work driver | `batch-work` Step B | opus | runs the full `/work-on-issue` coding flow |
-| preflight | `batch-work` Step A | haiku | read-only skim: plan + `touches`/`refs` for the dependence graph |
+| preflight | `batch-work` Step A | haiku | read-only skim: plan + `touches`/`refs` for the dependence graph, + BDD areas in deferred mode |
+| deferred BDD regression | `batch-work` Step F | sonnet | runs `/regress` over the batch's areas on a clean `DEV_BRANCH` worktree and returns the failures as JSON |
 | deploy verify | `work-on-issue` 8.5, `push-to-prod` 5.5 | haiku | mechanical poll-and-compare |
 
 The two reviews are dispatched **in one message** so they run concurrently, and each returns only its

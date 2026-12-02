@@ -132,7 +132,14 @@
 - BDD_GEN_CMD: npx bddgen -c playwright.bdd.config.ts
 - BDD_TEST_CMD: npx playwright test -c playwright.bdd.config.ts
 - BDD_REPORT_DIR: bdd-reports   <!-- relative to BDD_DIR, gitignored; each run writes <BDD_REPORT_DIR>/<run-id>/ -->
-- BDD_PR_SCOPE: affected     <!-- affected = this issue's scenarios + every scenario in the areas it touches; full = everything -->
+- BDD_PR_SCOPE: affected     <!-- affected = this issue's scenarios + every scenario in the areas it touches; full = everything;
+                                  issue = only this issue's scenarios (meant for batches, see BDD_BATCH_SCOPE) -->
+- BDD_BATCH_SCOPE: deferred  <!-- /batch-work only. deferred = each PR runs only its own scenarios (-bdd-scope issue); after the
+                                  batch, ONE run over the areas the merged issues touched, on a clean DEV_BRANCH worktree; red
+                                  scenarios land in the log under "Ждёт решения" with the issues that touched that area.
+                                  Faster, but a regression is caught after the merge, not before it.
+                                  per-issue = every PR runs BDD_PR_SCOPE as with /work-on-issue (the default when the key is missing).
+                                  -no-merge batches always use per-issue: nothing lands on DEV_BRANCH to test. -->
 - BDD_RELEASE_TARGET: dev    <!-- dev = the deployed DEV_BRANCH at DEPLOY_DEV_BASE_URL (what is about to ship); local = app started locally from DEV_BRANCH -->
 - BDD_PUBLISH: release-asset <!-- release-asset = attach the release run's report (index.html, report.json; trace.md as the notes) to a
                                   GitHub *prerelease* `regression-<sha7>` (free, permanent, tied to the shipped commit), on a PRIVATE or

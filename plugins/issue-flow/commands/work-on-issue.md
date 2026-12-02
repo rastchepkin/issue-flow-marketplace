@@ -1,6 +1,6 @@
 ---
 description: Autonomously drive an issue to merge into develop and publish a report — no per-step confirmations
-argument-hint: "<issue-number> [-ask | -bypass]"
+argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full]"
 model: opus
 ---
 
@@ -13,13 +13,14 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 `$ARGUMENTS` carries the issue number plus optional flags. Parse it once, up front:
 
 - **`<N>`** — the single positive integer in `$ARGUMENTS`. **Everywhere below, `$ARGUMENTS` used as an issue number means `<N>`** (flags stripped) — in `#$ARGUMENTS`, `issue_number=$ARGUMENTS`, the branch name, `Closes #$ARGUMENTS`, and the `/report $ARGUMENTS` hand-off. If no integer is present, stop and ask.
-- **flags** — tokens starting with `-`. Only these are recognized; they change the **existing-test gate** (step 3.6) and nothing else:
+- **`-bdd-scope <issue | affected | full>`** — overrides `BDD_PR_SCOPE` for this run (step 3.5b). The token right after `-bdd-scope` is its value, not the issue number. Ignored when `BDD` is not `on`. `issue` runs only this issue's scenarios (`@spec-<N>-`). It exists for `/batch-work` with `BDD_BATCH_SCOPE: deferred`, which runs the area regression once on `DEV_BRANCH` after the batch instead of once per PR. Any other value → stop and ask.
+- **test-gate flags** — the other tokens starting with `-`. Only these are recognized; they change the **existing-test gate** (step 3.6) and nothing else:
   - **none (default)** — the gate runs the **test-change judge** (an isolated sub-agent). `low` risk is auto-accepted and recorded; `medium`/`high` stops and asks.
   - **`-ask`** — skip the judge; **any** edit or deletion of an existing test stops and asks. The strict pre-judge behavior, for work on critical code.
   - **`-bypass`** — auto-accept **all** existing-test changes regardless of the judge's verdict; never pause at the gate. For fully unattended runs.
   - **`-bypass-low`** — deprecated alias for the default (the judge already auto-accepts exactly the low-risk changes this flag used to cover). Accept it silently; do not error.
 
-The flags affect **only** the existing-test gate. Every other "stop and ask" fork in the Mode section (merge conflict, unfixable CI, AC ambiguity, scope expansion, security finding) still escalates exactly as before — `-bypass` does **not** silence those, and the step-3.6 **deny-list** overrides `-bypass` as documented in that step.
+The test-gate flags affect **only** the existing-test gate. Every other "stop and ask" fork in the Mode section (merge conflict, unfixable CI, AC ambiguity, scope expansion, security finding) still escalates exactly as before — `-bypass` does **not** silence those, and the step-3.6 **deny-list** overrides `-bypass` as documented in that step.
 
 ## Project config — read this first
 
@@ -441,9 +442,10 @@ With `BDD: on`, the BDD scenarios are this issue's end-to-end tests. They were w
 
 Run the regression locally, with the app started by the config's `webServer`, so there is no `BDD_BASE_URL`. This run is the PR's evidence: every Given/When/Then step of every UI scenario leaves a screenshot in the HTML report.
 
-**Scope** (`BDD_PR_SCOPE`):
+**Scope** (`-bdd-scope` when given, else `BDD_PR_SCOPE`):
 
 - `affected` (default): this issue's scenarios, plus every scenario in the areas it touches. The areas are the `@area-*` tags of every `.feature` file changed on this branch, plus the areas whose step definitions or screens the source diff touches. Grep expression: `@spec-<N>-|@area-<a1>|@area-<a2>…`.
+- `issue`: only this issue's scenarios, the ones it defined or changed. Grep expression: `@spec-<N>-`. Still work out the touched areas by the `affected` rule above and keep them as `<BDD_AREAS>`: `/batch-work` runs those areas on `DEV_BRANCH` after the batch, and the PR body names them. Since only this issue's scenarios run, a regression elsewhere in the area is not caught here. That is the trade-off this scope makes.
 - `full`: everything (no `--grep`).
 
 First run `git rev-parse --short HEAD` as its own call and note the short SHA it prints as `<sha7>`. Then run the block below from the repository root. The parentheses make it a subshell: the `cd` must not outlive this call. In the main session a plain `cd` persists into every later Bash call, and steps 3.6 and 3.9 then run from `<BDD_DIR>` and silently see the wrong tree.
@@ -784,7 +786,7 @@ Spec gaps (behavior no requirement covers): <list from step 3.8, or "none">
 
 ## BDD evidence
 <only with BDD: on; omit otherwise>
-Local run `<RUN>` (scope: affected — `<grep expression>` | full): <passed>/<total> scenarios green. Report with a screenshot per Given/When/Then step: `<BDD_DIR>/<BDD_REPORT_DIR>/<RUN>/index.html` (local; published evidence comes from the release run at `/push-to-prod`).
+Local run `<RUN>` (scope: affected — `<grep expression>` | issue — `@spec-<N>-`; area regression for `<BDD_AREAS>` deferred to the batch run on <DEV_BRANCH> | full): <passed>/<total> scenarios green. Report with a screenshot per Given/When/Then step: `<BDD_DIR>/<BDD_REPORT_DIR>/<RUN>/index.html` (local; published evidence comes from the release run at `/push-to-prod`).
 <the "Requirement → scenario → result" table from trace.md, rows for #<N> only>
 Changed scenarios (from `## Changes scenarios`): `<feature>` — "<scenario>" — was <…>, now <…>. <or "none">
 Pre-existing red on <DEV_BRANCH> (not caused here): <list, or "none">
