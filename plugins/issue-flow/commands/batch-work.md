@@ -135,7 +135,7 @@ Branch type: <branch_type from Step A>
    • related_ahead = false, AUTO_MERGE false → wait for green CI and merge normally per step 6b, then steps 7–8.5. (Without auto-merge there is no way to hand the merge off, so the wait is unavoidable.)
    • -no-merge → STOP once the PR is open AND CI is green. Do NOT merge, do NOT arm auto-merge, do NOT run steps 7, 8, or 8.5. Treat existing-test changes as `-bypass` (apply automatically, never escalate, deny-list excepted) and capture the plain-language test-change cards from step 3.6 verbatim to return.
 3. When returning, respond with **exactly one** JSON object as the final message, nothing else:
-   {"status":"done","issue":N,"pr_url":"<url>","report_url":"<url>","ac":"closed | partial: <details>","review":"skill | self-review (config) | self-review: <reason the skill failed>","test_changes":"<step-3.6 cards verbatim, or 'нет изменений существующих тестов'>"}
+   {"status":"done","issue":N,"pr_url":"<url>","report_url":"<url>","ac":"closed | partial: <details>","review":"skill | self-review (config) | not performed: <reason from the marker>","test_changes":"<step-3.6 cards verbatim, or 'нет изменений существующих тестов'>"}
    {"status":"armed","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>"}
    {"status":"done_no_merge","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>"}
    {"status":"parked","issue":N,"pr_url":"<url> | null","branch":"<branch-name> | null","step":"<step-id, e.g. 3.6>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
@@ -167,7 +167,7 @@ Before anything else, check the PR for this issue (mcp__github__list_pull_reques
 
 Parse its result through Step C as usual. If the resume **also** returns a message that is not JSON, log `#N — ПРОВАЛ: sub-agent дважды завершился без JSON` under *Провалено* and continue to the next issue. Retry at most once per issue.
 
-For `done`, `armed` and `done_no_merge`: when `review` is `self-review: <reason>` (the skill failed; `self-review (config)` is the configured choice and is not flagged), append ` — ревью: только self-review (<reason>)` to the log line, so the missing review is visible in the summary.
+For `done`, `armed` and `done_no_merge`: when `review` is anything other than `skill` or `self-review (config)` (the configured choice, not flagged), the code review did not really run. Append ` — ⚠ ревью не выполнено (<reason>)` to the log line, and list the issue again in the wrap-up's *⚠ Ревью не выполнено* section, so the missing review cannot be read as a pass. An unrecognised or missing `review` value counts as not performed.
 
 - **`status=done`** → batch log, section *Смержено*: `#N — <pr_url> — AC <ac>`. Continue.
 - **`status=armed`** from an issue with `related_ahead = true` → the sub-agent broke its MERGE BEHAVIOR, and the next related task would start from a DEV_BRANCH without this code. Do not continue. Treat it as an `escalation` (below) with `step: "6"` and `reason: "PR armed, not merged yet"`.
@@ -227,7 +227,7 @@ Do not fix red CI here — the batch is over and each fix belongs to its own `/w
 
 ## Wrap-up
 
-Print the batch log under a Russian heading, in four sections, omitting any that are empty:
+Print the batch log under a Russian heading, in five sections, omitting any that are empty:
 
 ```markdown
 ## Итоги прогона
@@ -244,11 +244,15 @@ Print the batch log under a Russian heading, in four sections, omitting any that
 #### Остальное
 …
 
+### ⚠ Ревью не выполнено
+#N — <pr_url> — <reason>. Прогоните `/code-review <PR>` из основной сессии.
+…
+
 ### Провалено
 …
 ```
 
-Then one closing line stating what is required of the user: which PRs need a decision, and that merged issues without a report finish with `/issue-flow:work-on-issue <N>`. Under `-no-merge`, make the heading say the PRs are open and waiting for review/merge (e.g. `## Итоги ночного прогона — PR открыты, ждут ревью`) and end with the reminder that nothing was merged: review each PR's test changes, merge the good ones, then run `/issue-flow:verify-deploy` if the project uses it. No additional summary after that.
+Then one closing line stating what is required of the user: which PRs need a decision, which PRs need a `/code-review` from the main session because their review did not run, and that merged issues without a report finish with `/issue-flow:work-on-issue <N>`. Under `-no-merge`, make the heading say the PRs are open and waiting for review/merge (e.g. `## Итоги ночного прогона — PR открыты, ждут ревью`) and end with the reminder that nothing was merged: review each PR's test changes, merge the good ones, then run `/issue-flow:verify-deploy` if the project uses it. No additional summary after that.
 
 ## Forbidden
 

@@ -216,7 +216,7 @@ Sub-agents get their model from the spawn, not the command frontmatter, so those
 | spec-test author | `work-on-issue` 3.0, 3.8, 3.9 | opus (`SPEC_AUTHOR_MODEL`) | its tests define "done" and the implementer cannot change them |
 | test-change judge | `work-on-issue` 3.6 | opus (`TEST_JUDGE_MODEL`) | it replaces a human approval gate — the one place not to cheap out |
 | security review | `work-on-issue` 5.6 | opus | hard gate before merge; a miss ships a vulnerability |
-| code review | `work-on-issue` 5.5 | sonnet | the review skill is itself multi-agent and does the heavy lifting internally |
+| code review | `work-on-issue` 5.5 | opus | it must actually orchestrate the multi-agent review skill (~8–12 sub-agents); a lighter model tended to skip the fan-out and skim the diff itself |
 | work driver | `batch-work` Step B | opus | runs the full `/work-on-issue` coding flow |
 | preflight | `batch-work` Step A | haiku | read-only skim: plan + `touches`/`refs` for the dependence graph |
 | deploy verify | `work-on-issue` 8.5, `push-to-prod` 5.5 | haiku | mechanical poll-and-compare |
