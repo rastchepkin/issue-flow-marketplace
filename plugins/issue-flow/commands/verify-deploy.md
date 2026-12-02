@@ -1,12 +1,12 @@
 ---
-description: Verify a merge actually reached the running app on Dokploy — compare the deployed git SHA against the merge commit, optionally drive the live UI, diagnose build failures (read-only)
+description: Dokploy adapter — verify a merge actually reached the running app on Dokploy (other platforms plug in their own skill via DEPLOY_VERIFY_SKILL) — compare the deployed git SHA against the merge commit, optionally drive the live UI, diagnose build failures (read-only)
 argument-hint: <merge-sha> [dev|prod] [issues=<N>[,<M>…]]
 model: haiku
 ---
 
 Confirm that the commit just merged is **live on the running app**, not merely merged on GitHub. The reliable, change-agnostic signal is **the deployed git SHA vs. the merge commit SHA** — the app's health endpoint reports the running image's SHA, so a match means the new image is actually serving traffic.
 
-This command assumes a **Dokploy**-hosted backend whose health endpoint exposes the running git SHA. It is meant to run as an **isolated subagent**: deploy-log polling is noisy and must not pollute the parent flow's context. It returns a single compact **verdict** to the caller.
+This command is the plugin's **Dokploy adapter** for deploy verification: it assumes a Dokploy-hosted app whose health endpoint exposes the running git SHA. It is not the only option: the flow calls whatever `DEPLOY_VERIFY_SKILL` names, so a project on another platform (Vercel, Fly, Render, k8s, …) points that key at its own skill with the same contract — input `<merge SHA> [dev|prod] [issues=…]`, output the verdict block of step 5. If this command is called while `DEPLOY_VERIFY` is not `dokploy`, or the Dokploy MCP tools are not available in this session, return verdict `not-configured` with the reason (`DEPLOY_VERIFY is <value>, this is the Dokploy adapter` / `no Dokploy MCP server`) and stop. It is meant to run as an **isolated subagent**: deploy-log polling is noisy and must not pollute the parent flow's context. It returns a single compact **verdict** to the caller.
 
 ## Project config — read this first
 
@@ -20,7 +20,9 @@ All targets are per-project and live in **`.claude/flow.config.md`** (never hard
 - `LOGS_ENDPOINT_PATH` + `LOGS_TOKEN_ENV` — optional first-party redacted-logs endpoint and the **name** of the env var holding its token (referenced by name, never expanded). `none` → skip, fall back to Dokploy logs.
 - Playwright keys (`PLAYWRIGHT_ENABLED`, `PLAYWRIGHT_DIR`, `PLAYWRIGHT_CONFIG`, `PLAYWRIGHT_SPEC`, `PLAYWRIGHT_AUTH_HELPER`, `PLAYWRIGHT_BASE_URL_ENV`, `PLAYWRIGHT_ROLES`, `PLAYWRIGHT_CREDS_ENV`) — for the optional UI feature-check; if `PLAYWRIGHT_ENABLED` is not `true`, skip step 3.5.
 
-If `.claude/flow.config.md` is missing or lacks the `DEPLOY_*` keys, stop and tell the caller the project isn't configured for deploy verification.
+If `.claude/flow.config.md` is missing or lacks the `DEPLOY_*` keys, stop and tell the caller the project isn't configured for deploy verification, naming the missing keys.
+
+**Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then.
 
 `$ARGUMENTS`:
 - **First token** — the merge commit SHA to verify (full 40-char preferred; a 7-char short SHA also works, the comparison is prefix-based).
@@ -176,7 +178,7 @@ Return exactly one compact block (no log dumps):
 
 ```
 verify-deploy: <env> @ <merge-sha-short>
-verdict: deployed | sha-mismatch | sha-unknown | health-unreachable | build-failed | no-deploy | timeout
+verdict: deployed | sha-mismatch | sha-unknown | health-unreachable | build-failed | no-deploy | timeout | not-configured
 deployed_sha: <running SHA from health, or n/a>
 playwright: passed — <token> | failed — <expected vs seen> | skipped — <reason> | n/a (verdict != deployed or PLAYWRIGHT_ENABLED != true)
 runtime_log: <scrubbed 3–6 line excerpt on a post-deploy 5xx> | n/a
@@ -188,6 +190,7 @@ Mapping for the caller:
 - `deployed` + `playwright: passed` → success, merge is live **and** the UI feature renders.
 - `deployed` + `playwright: failed` → image live but feature doesn't render — **surface**.
 - `deployed` + `playwright: skipped` → success for a backend-only AC (or no UI target/creds).
+- `not-configured` → **surface** as a setup gap, not a deploy failure: `detail` names the missing key, the wrong `DEPLOY_VERIFY` value, or the missing Dokploy MCP server.
 - `sha-mismatch` / `sha-unknown` / `health-unreachable` / `build-failed` / `no-deploy` / `timeout` → **surface**; deploy not confirmed live. For `build-failed` + `no space left on device`, the fix is a manual Dokploy cleanup.
 
 ## Forbidden

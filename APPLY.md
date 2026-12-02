@@ -41,7 +41,8 @@ These become `.claude/flow.config.md`. Ask them together, with best-guess defaul
 | `PROD_BRANCH` | release target; push-to-prod merges into it | the default branch (often `main`) |
 | Gate commands | the exact lint/type/test/build commands the flow runs | infer from the repo (Phase 2) and confirm |
 | Separate frontend suite? | whether to keep the `FE_*` gates | presence of `frontend/`, a `package.json` with a `build` script |
-| `E2E_PATH` | where e2e tests live, or `none` | detect a `tests/e2e/`-like dir |
+| `FE_PATHS` | paths whose changes run the `FE_*` gates | the frontend package dir (e.g. `frontend/`), or `none` |
+| `E2E_PATH` / `E2E_CMD` | where e2e tests live and the command that runs only them, or `none` for both | detect a `tests/e2e/`-like dir and the runner the repo already uses for it |
 | `CI_CHECK_NAME` | the PR check the flow waits on before merge | the check name in the repo's CI workflow (often `CI`) |
 | `CODE_REVIEW_SKILL` / `SECURITY_REVIEW` | review steps in work-on-issue, or `none` | `code-review:code-review` / `/security-review` if those skills exist, else `none` |
 | `AUTO_MERGE` | hand the merge to GitHub so the flow survives a dead session | **`false`** until Phase 6.5 is done; then `true` |
@@ -84,8 +85,12 @@ Find this repo's real green-before-PR commands (don't keep the Python/uv default
 ## Phase 4 — Write `.claude/flow.config.md`
 
 Copy `templates/flow.config.example.md` → `.claude/flow.config.md` and fill in every key from Phase 1–2.
-Delete the `FE_*` block if there's no frontend; set `E2E_PATH: none` if there's no e2e suite; set
-`DEPLOY_VERIFY: none` unless wiring a deploy check. **This file is the only per-project coupling** —
+**Do not delete keys the project does not need — set them to `none`.** A key that is absent means "not
+configured": the commands skip that step with a visible `⚠ … is not set` warning in every PR and report,
+and `DEV_BRANCH` / `TEST_CMD` / `CI_CHECK_NAME` stop the merging commands outright. So: the `FE_*` gates and
+`FE_PATHS` → `none` if there's no separate frontend; `E2E_PATH` and `E2E_CMD` → `none` if there's no e2e
+suite; `DEPLOY_VERIFY: none` unless wiring a deploy check; a gate the stack does not have → `none`.
+Never fill a key with a command the repo cannot run yet. **This file is the only per-project coupling** —
 keep the `KEY: value` names exactly as written (the commands look them up by key).
 
 ## Phase 5 — Install the GitHub infra + supporting files
@@ -267,8 +272,11 @@ Drop the logs rule when `LOGS_ENDPOINT_PATH` is `none`, and the export and `git 
 ]
 ```
 
-`/issue-flow:mutation-test` (manual-only mutmut/Stryker) is also shipped; set the `MUTATION_*` keys in
-flow.config to point it at this project's critical modules, or leave the tools `none` to disable it.
+`/issue-flow:mutation-test` (manual-only) is also shipped and works with any mutation tool: set
+`MUTATION_<SLOT>_TOOL`, the run command `MUTATION_<SLOT>_CMD` (with `{scope}`), optionally
+`MUTATION_<SLOT>_RESULTS_CMD`, and the default scope in flow.config (examples for mutmut, Stryker and PIT
+are in the template), or leave the tools `none` to disable it. A tool named without a command is reported
+as not configured; the command never guesses one.
 
 ## Phase 7.5 — Spec Kit for large features (optional; ask the user)
 

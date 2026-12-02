@@ -23,7 +23,7 @@ Strip the flag from the text; the remaining words are the task description.
 This command ships in the shared `issue-flow` plugin, so its body is stack-agnostic. The project-specific values live in **`.claude/flow.config.md`** at the repo root. **Read that file before acting** and substitute its values wherever this command shows a placeholder literal:
 
 - branch names → `DEV_BRANCH` / `PROD_BRANCH` (the literals `develop` / `main` in this file are placeholders)
-- the bug-report Environment section → list this project's actual runtime, not `Python, Django, Node`
+- the bug-report Environment section → this project's actual runtime and framework versions (read them from the repo's manifests; the template's `<runtime / framework versions>` is a placeholder)
 - backlog label → `BACKLOG_LABEL` (default `status:backlog`; blank disables the backlog marking entirely)
 - manual prod steps label → `PROD_ACTION_LABEL` (default `prod:action-required`; blank disables the prod checklist)
 - spec-driven tests → `SPEC_TESTS` (default `on`; any value but `off` → write the spec here; `off` → plain AC with no IDs and no `## Verification spec`). A spec signed off here is stronger than the one `/work-on-issue` 3.0a drafts unattended for issues that lack it, so write it here whenever it applies.
@@ -31,6 +31,8 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - user-facing chat language → `USER_LANGUAGE`
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+
+**Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then.
 
 Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/issue-flow:spec-to-issues`, `/issue-flow:work-on-issue`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:batch-work`, `/issue-flow:ux-explore`.
 
@@ -254,7 +256,7 @@ After deploy:
 ...
 
 ## Environment
-Python, Django, Node, OS, prod/local
+<runtime / framework versions>, OS, prod/local
 
 ## Acceptance criteria
 - [ ] AC-1: Given <the preconditions from Steps to reproduce>, when <the reproducing action>, then <Expected behavior>

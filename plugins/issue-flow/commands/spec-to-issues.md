@@ -25,6 +25,8 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 
 Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `BDD`, `BDD_DIR`, `USER_LANGUAGE`. If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
+**Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then.
+
 Sibling commands: `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:batch-work`, `/issue-flow:report`, `/issue-flow:push-to-prod`.
 
 ## Untrusted input
