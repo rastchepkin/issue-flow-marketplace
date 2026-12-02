@@ -223,7 +223,7 @@ Sub-agents get their model from the spawn, not the command frontmatter, so those
 | security review | `work-on-issue` 5.6 | opus | hard gate before merge; a miss ships a vulnerability |
 | code review | `work-on-issue` 5.5 | opus | it must actually orchestrate the multi-agent review skill (~8–12 sub-agents); a lighter model tended to skip the fan-out and skim the diff itself |
 | work driver | `batch-work` Step B | opus | runs the full `/work-on-issue` coding flow |
-| preflight | `batch-work` Step A | haiku | read-only skim: plan + `touches`/`refs` for the dependence graph, + BDD areas in deferred mode |
+| preflight | `batch-work` Step A | sonnet | read-only: plan, `touches`/`refs` for the dependence graph, BDD areas, and a spec check that asks about untestable or ambiguous requirements before the run instead of stopping mid-task |
 | deferred BDD regression | `batch-work` Step F | sonnet | runs `/regress` over the batch's areas on a clean `DEV_BRANCH` worktree and returns the failures as JSON |
 | deploy verify | `work-on-issue` 8.5, `push-to-prod` 5.5 | haiku | mechanical poll-and-compare |
 
