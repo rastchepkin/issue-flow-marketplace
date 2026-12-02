@@ -12,6 +12,15 @@ green-before-PR gate commands, e2e path, CI check name, deploy hooks) lives in a
 `.claude/flow.config.md`, which the commands **read at runtime**. The command bodies are therefore
 identical across all projects and can be shared verbatim.
 
+The plugin brings the process, never the stack: a command uses only the tools the config names and never
+guesses one from the repo. Each key has three states — a value (used as written), `none` (a deliberate
+opt-out, skipped quietly) and **absent** (not configured: the step does not run and the command says so
+with a `⚠ <KEY> is not set …` line in chat, the PR body and the report). A few keys are required where they
+are used (`DEV_BRANCH`; `TEST_CMD` and `CI_CHECK_NAME` for the commands that merge) and stop the command
+when absent. Two capabilities are built on a specific tool, whatever the app's stack: BDD on playwright-bdd,
+and `/issue-flow:verify-deploy` as the Dokploy adapter (another platform plugs in its own skill through
+`DEPLOY_VERIFY_SKILL`).
+
 That makes synchronization trivial:
 
 ```
@@ -152,8 +161,8 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │       ├── push-to-prod.md      ★ cut a DEV→PROD release
 │       ├── batch-work.md        ○ run work-on-issue over many issues
 │       ├── ux-explore.md        ○ UX wireframing partner → hands off to plan-issue
-│       ├── verify-deploy.md     ○ Dokploy: is the merge live? (targets from flow.config)
-│       └── mutation-test.md     ○ manual mutmut/Stryker over critical logic (targets from flow.config)
+│       ├── verify-deploy.md     ○ Dokploy adapter: is the merge live? (targets from flow.config)
+│       └── mutation-test.md     ○ manual mutation testing with the project's tool (command + targets from flow.config)
 ├── templates/                               ← copied INTO each target project (NOT part of the plugin)
 │   ├── flow.config.example.md               → becomes the project's .claude/flow.config.md (the only per-project coupling)
 │   ├── CLAUDE.snippet.md                    → merge into the project's CLAUDE.md

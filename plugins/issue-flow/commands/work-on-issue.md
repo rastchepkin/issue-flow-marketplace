@@ -29,8 +29,8 @@ The test-gate flags affect **only** the existing-test gate. Every other "stop an
 This command ships in the shared `issue-flow` plugin, so its body is stack-agnostic. The project-specific values live in **`.claude/flow.config.md`** at the repo root. **Read that file before acting** and substitute its values wherever this command shows a placeholder literal:
 
 - branch names → `DEV_BRANCH` / `PROD_BRANCH` (the literals `develop` / `main` in this file are placeholders)
-- gate commands → `TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates (literals like `uv run pytest` are placeholders)
-- e2e location → `E2E_PATH` (skip every e2e instruction if it is `none`)
+- gate commands → `TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates (`FE_LINT_CMD`, `FE_TYPECHECK_CMD`, `FE_TEST_CMD`, `FE_BUILD_CMD`), which run only when the change touches `FE_PATHS` (literals like `uv run pytest` are placeholders)
+- e2e → `E2E_PATH` (where e2e tests live) and `E2E_CMD` (the command that runs only them); skip every e2e instruction if `E2E_PATH` is `none`
 - CI check to wait on → `CI_CHECK_NAME`
 - review steps → `CODE_REVIEW_SKILL` / `SECURITY_REVIEW` (skip a step whose value is `none`)
 - test-change judge → `TEST_JUDGE`, `TEST_JUDGE_MODEL`, `TEST_PROTECTED_PATHS` (step 3.6)
@@ -45,6 +45,12 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - user-facing chat language → `USER_LANGUAGE` (any "(currently Russian)" note below is a placeholder)
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+
+**Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then.
+
+Required here: `DEV_BRANCH`, `TEST_CMD` (a value or `none`) and `CI_CHECK_NAME`. If any is absent, stop before step 1 and ask: this flow merges unattended, and it must not decide by itself what "green" means. `TEST_CMD: none` is allowed, but the PR body and the report then say `⚠ no test gate (TEST_CMD: none)`. Every other ⚠ line from the check above goes into the PR body under **Not configured** and into the final summary, so a reviewer sees which gates did not run.
+
+**Frontend gates.** Run the `FE_*` gates when a changed file matches `FE_PATHS`. If `FE_PATHS` is absent while any `FE_*` gate is set, run the `FE_*` gates on every change and add `⚠ FE_PATHS is not set: FE gates ran on every change`.
 
 Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/issue-flow:spec-to-issues`, `/issue-flow:work-on-issue`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:batch-work`, `/issue-flow:ux-explore`, `/issue-flow:verify-deploy`, `/issue-flow:regress`, `/issue-flow:bdd-backfill`, `/issue-flow:mutation-test`.
 
@@ -416,7 +422,7 @@ After all AC — a full run of every gate configured in `.claude/flow.config.md`
 <LINT_CMD>
 <FORMAT_CMD>
 <TYPECHECK_CMD>
-# plus the FE_* gates if the change touches the frontend
+# plus the FE_* gates if the change touches FE_PATHS
 ```
 
 All configured gates must be green before PR. If something is red — try to fix (up to 2–3 iterations). If you cannot — stop and ask.
@@ -427,17 +433,17 @@ Skip this step entirely if `E2E_PATH` is `none`. Otherwise, after green unit-TDD
 
 **Applicable** if the task changes:
 
-- public API contract (new/changed endpoint, serializer change, URL routing change);
-- request → view → storage → response chain (new models, new permissions/authentication, new middleware);
-- frontend flow visible to the user (new screen, change to an existing one, change to API interaction).
+- public API contract (new/changed endpoint, request/response shape, routing);
+- the request → handler → storage → response chain (new data models, new permissions/authentication, new middleware or interceptors);
+- a UI flow visible to the user (new screen, change to an existing one, change to how it talks to the API).
 
 **Not applicable** (note in the PR body as one line "E2E not applicable: <reason>"):
 
 - internal refactor without user-facing effect;
 - config/types/docs-only changes;
-- migrations with no new user-visible or API surface.
+- schema/data migrations with no new user-visible or API surface.
 
-**If applicable:** the test must exercise the real stack end to end — real routing, real storage, no mocks of the layer under test — live under `E2E_PATH`, and be green before the PR. Run the e2e suite, then the full `TEST_CMD` again to be safe. Commit as a separate `test:` commit (or together with the `feat:` commit — your call, but e2e must be present in the PR diff).
+**If applicable:** the test must exercise the real stack end to end — real routing, real storage, no mocks of the layer under test — live under `E2E_PATH`, and be green before the PR. Run the e2e suite with `E2E_CMD`, then the full `TEST_CMD` again to be safe. If `E2E_CMD` is absent, run the e2e tests through `TEST_CMD` only if it already covers `E2E_PATH`, and add `⚠ E2E_CMD is not set` to the PR body; never invent a runner command. Commit as a separate `test:` commit (or together with the `feat:` commit — your call, but e2e must be present in the PR diff).
 
 With `BDD: on`, the BDD scenarios are this issue's end-to-end tests. They were written at step 3.0. Run them in step 3.5b, and do not write separate e2e tests for the same ACs.
 
@@ -663,7 +669,7 @@ This step is **not a stop point** — the work continues. Tell the user in one l
 
 ### 3.8. Harden the spec tests against surviving mutants (config-gated, non-blocking)
 
-**Skip unless** step 3.0 ran, the mutation setting (`-mutation` when given, else `SPEC_MUTATION`) allows it, and the matching `MUTATION_BACKEND_TOOL` / `MUTATION_FRONTEND_TOOL` for the changed source is not `none`. `on` allows it. `risk` allows it only when the issue's spec has at least one `RISK-n [high]` item. `off` never allows it. Record a skip in the PR body as `Mutation hardening skipped: <reason>` (for `risk`: `no high risk in the spec`).
+**Skip unless** step 3.0 ran, the mutation setting (`-mutation` when given, else `SPEC_MUTATION`) allows it, and the slot that owns the changed source is runnable: its `MUTATION_<SLOT>_TOOL` is not `none` and its `MUTATION_<SLOT>_CMD` is set (see `/issue-flow:mutation-test`). A tool named without a command is a ⚠ line, not a guess. `on` allows it. `risk` allows it only when the issue's spec has at least one `RISK-n [high]` item. `off` never allows it. Record a skip in the PR body as `Mutation hardening skipped: <reason>` (for `risk`: `no high risk in the spec`).
 
 A green spec suite can still let real bugs through. A **surviving mutant** in the code this branch changed is concrete evidence of that: a deliberate bug that no test catches. The fix belongs to the **test author**, not to you. You would write the test that fits your own code, which is the failure this whole design exists to avoid.
 
@@ -964,7 +970,7 @@ Which path you take depends on `AUTO_MERGE` in `.claude/flow.config.md`.
 
 **Before every CI-fix push** (6a and 6b): a fix for red CI is new code that none of the pre-PR gates has seen. Before you push it, from the repository root:
 
-1. run every configured local gate again (`TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates when the frontend is touched). All green, or keep fixing;
+1. run every configured local gate again (`TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates when the change touches `FE_PATHS`). All green, or keep fixing;
 2. if step 3.0 ran, run the step-3.6 **spec-lock check** (and `git status --porcelain -- <SPEC_FILES>`). Any output is a deny-list hit;
 3. re-run the step-3.6 **existing-test gate** over `origin/<DEV_BRANCH>...HEAD` plus the uncommitted fix, with the same `TESTS` pathspecs, the same deny-list, the same judge, and the same flags.
 

@@ -5,6 +5,18 @@
   so editing it never conflicts with `/plugin marketplace update`.
 
   Keep the `KEY: value` lines exactly as named — the commands look them up by these keys.
+
+  The plugin brings the process, never the stack: a command uses only what this file names and
+  never guesses a tool from the repo. Every key has three states:
+    a value   → used as written;
+    `none`    → a deliberate opt-out: the step is skipped quietly and reported as `skipped (none)`;
+    absent    → NOT CONFIGURED: the step does not run, and the command says so visibly
+                (`⚠ <KEY> is not set in .claude/flow.config.md …`) in chat, the PR body and the report.
+  A few keys are required where they are used (DEV_BRANCH; TEST_CMD and CI_CHECK_NAME for the commands
+  that merge): without them the command stops and asks. Keys documented below with "missing → <default>"
+  use that default. So: do not delete a key the project does not need — set it to `none`.
+
+  The example values are from one Python (uv) + Node project. Replace them with this project's commands.
 -->
 
 # issue-flow project config
@@ -14,14 +26,18 @@
 - PROD_BRANCH: main          <!-- release target: push-to-prod merges DEV_BRANCH → here -->
 
 ## Green-before-PR gate commands
-<!-- The exact commands work-on-issue / report run and the PR checklist references.
-     List ONLY the ones this project has; delete the rest. -->
+<!-- The exact commands work-on-issue / report run and the PR checklist references, in whatever stack this
+     project uses (`go test ./...`, `cargo clippy`, `./gradlew test`, `bundle exec rspec`, …).
+     A gate this project does not have → `none`. TEST_CMD is required: `none` only if the project truly has
+     no tests (every PR then says so). -->
 - TEST_CMD: uv run pytest
 - LINT_CMD: uv run ruff check .
 - FORMAT_CMD: uv run ruff format --check .
 - TYPECHECK_CMD: uv run mypy
 
-## Frontend gates (delete this whole block if there is no separate frontend suite)
+## Frontend gates (a second suite, run only when a change touches FE_PATHS; all `none` if there is no separate frontend)
+- FE_PATHS: frontend/         <!-- space-separated paths/globs that belong to the frontend suite; a change touching any of them
+                                  runs the FE_* gates. Absent while FE_* gates are set → the FE gates run on every change, with a warning -->
 - FE_LINT_CMD: npm run lint
 - FE_TYPECHECK_CMD: npm run typecheck
 - FE_TEST_CMD: npm run test
@@ -29,6 +45,8 @@
 
 ## E2E
 - E2E_PATH: tests/e2e/       <!-- where e2e tests live; set to `none` if the project has no e2e suite -->
+- E2E_CMD: uv run pytest tests/e2e/   <!-- the command that runs ONLY the e2e suite (`npx playwright test`, `go test ./e2e/...`, …);
+                                          `none` together with E2E_PATH: none -->
 
 ## CI
 - CI_CHECK_NAME: CI          <!-- the PR check name work-on-issue / push-to-prod wait on before merge -->
@@ -135,6 +153,9 @@
                                   the rest; cover those with a nightly /issue-flow:mutation-test. Missing key = SPEC_MUTATION. -->
 
 ## BDD regression (optional; playwright-bdd — /work-on-issue 3.0/3.5/3.9, /push-to-prod 3.5, /regress, /bdd-backfill)
+<!-- This capability is built on playwright-bdd (Node + Playwright, a web UI or HTTP API to drive), whatever the app's
+     own stack is: the plugin's templates/bdd/ and bdd-trace.mjs read Playwright's JSON report. A project that cannot
+     run Playwright keeps BDD: off. -->
 <!-- Every acceptance criterion is written Given/When/Then (always, BDD on or off). With BDD: on, each AC also becomes a
      Gherkin scenario in BDD_DIR/features/<area>/*.feature, tagged @spec-<issue>-AC-<n>, written by the isolated spec-test
      author and frozen. The .feature files are the platform's living regression. Every Given/When/Then step of a UI
@@ -180,9 +201,12 @@
 - SECURITY_REVIEW: /security-review            <!-- or `none`; a finding here is a hard stop before merge -->
 
 ## Deploy verification (set DEPLOY_VERIFY to `none` unless there is a deploy to poll)
-- DEPLOY_VERIFY: none                  <!-- e.g. `dokploy` -->
-- DEPLOY_VERIFY_SKILL: /issue-flow:verify-deploy   <!-- the plugin's Dokploy verifier; or a project-local /verify-deploy for another platform -->
-# Targets for /issue-flow:verify-deploy (only when DEPLOY_VERIFY != none; these are per-project, NOT in the marketplace):
+<!-- The plugin ships ONE adapter: /issue-flow:verify-deploy for Dokploy (DEPLOY_VERIFY: dokploy). Any other platform
+     (Vercel, Fly, k8s, Render, …) → write a project-local skill with the same contract (input: merge SHA, env, issues;
+     output: the verdict block verify-deploy prints) and point DEPLOY_VERIFY_SKILL at it. -->
+- DEPLOY_VERIFY: none                  <!-- `none`, `dokploy`, or the name of your platform when DEPLOY_VERIFY_SKILL is your own skill -->
+- DEPLOY_VERIFY_SKILL: /issue-flow:verify-deploy   <!-- the plugin's Dokploy adapter; or a project-local skill for another platform -->
+# Targets for /issue-flow:verify-deploy (only when DEPLOY_VERIFY: dokploy; these are per-project, NOT in the marketplace):
 - DOKPLOY_PROJECT_NAME:                <!-- used only to re-resolve app ids if they drift -->
 - DEPLOY_DEV_APP_ID:                   <!-- Dokploy applicationId for the DEV_BRANCH env -->
 - DEPLOY_DEV_HEALTH_URL:               <!-- e.g. https://app-dev.example.com/api/health/ (keep trailing slash) -->
@@ -205,11 +229,24 @@
 - PLAYWRIGHT_CREDS_ENV:                <!-- NAME/prefix of the test-account credential env vars (referenced by name only) -->
 
 ## Mutation testing (optional; /issue-flow:mutation-test by hand, plus its `diff` scope from work-on-issue step 3.8 when SPEC_MUTATION is on)
-- MUTATION_BACKEND_TOOL: none          <!-- e.g. mutmut -->
-- MUTATION_BACKEND_PATHS:              <!-- e.g. backend/apps/<app>/services.py backend/apps/<app>/serializers.py -->
-- MUTATION_BACKEND_RUNNER:             <!-- optional narrower runner override -->
-- MUTATION_FRONTEND_TOOL: none         <!-- e.g. stryker -->
-- MUTATION_FRONTEND_GLOB:              <!-- e.g. src/lib/validation/**/*.ts -->
+<!-- Two independent slots, BACKEND and FRONTEND (any two suites: names are historical). Any mutation tool works
+     (mutmut, cosmic-ray, Stryker, PIT, go-mutesting, cargo-mutants, …): the command comes from MUTATION_*_CMD.
+     In a _CMD value, `{scope}` is replaced by the files/globs to mutate; without `{scope}` the tool always runs over
+     its own configured scope and the command filters survivors to the requested files afterwards.
+     MUTATION_*_RESULTS_CMD (optional) lists survivors with file:line when the run output does not.
+     Examples:
+       mutmut:  MUTATION_BACKEND_CMD: uv run mutmut run --paths-to-mutate {scope}
+                MUTATION_BACKEND_RESULTS_CMD: uv run mutmut results
+       Stryker: MUTATION_FRONTEND_CMD: cd frontend && npx stryker run --mutate "{scope}"
+       PIT:     MUTATION_BACKEND_CMD: ./gradlew pitest -PtargetClasses={scope} -->
+- MUTATION_BACKEND_TOOL: none          <!-- the tool's name for the report (e.g. mutmut), or `none` to disable this slot -->
+- MUTATION_BACKEND_CMD:                <!-- the run command, see above -->
+- MUTATION_BACKEND_RESULTS_CMD: none   <!-- optional, see above -->
+- MUTATION_BACKEND_PATHS:              <!-- default scope, e.g. backend/apps/<app>/services.py backend/apps/<app>/serializers.py -->
+- MUTATION_FRONTEND_TOOL: none         <!-- e.g. stryker, or `none` -->
+- MUTATION_FRONTEND_CMD:
+- MUTATION_FRONTEND_RESULTS_CMD: none
+- MUTATION_FRONTEND_GLOB:              <!-- default scope, e.g. src/lib/validation/**/*.ts -->
 
 ## Chat
 - USER_LANGUAGE: English     <!-- language for user-facing chat messages the commands emit -->

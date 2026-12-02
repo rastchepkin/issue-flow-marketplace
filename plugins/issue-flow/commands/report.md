@@ -13,10 +13,12 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 This command ships in the shared `issue-flow` plugin, so its body is stack-agnostic. The project-specific values live in **`.claude/flow.config.md`** at the repo root. **Read that file before acting** and substitute its values wherever this command shows a placeholder literal:
 
 - branch names → `DEV_BRANCH` / `PROD_BRANCH` (the literals `develop` / `main` in this file are placeholders)
-- gate commands → every gate `/issue-flow:work-on-issue` runs: `TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates (`FE_LINT_CMD`, `FE_TYPECHECK_CMD`, `FE_TEST_CMD`, `FE_BUILD_CMD`) when the config has them and they are not `none`. Use the commands exactly as configured; a key that is absent or `none` is skipped
-- e2e location → `E2E_PATH` (skip every e2e instruction if it is `none`)
+- gate commands → every gate `/issue-flow:work-on-issue` runs: `TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates (`FE_LINT_CMD`, `FE_TYPECHECK_CMD`, `FE_TEST_CMD`, `FE_BUILD_CMD`), the latter only when the PR touched `FE_PATHS`. Use the commands exactly as configured
+- e2e → `E2E_PATH` and `E2E_CMD` (skip every e2e instruction if `E2E_PATH` is `none`)
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+
+**Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then. In this command the ⚠ lines go into the report's **Tests** section, one per gate that did not run because it is not configured.
 
 This command is typically invoked automatically from `/issue-flow:work-on-issue` right after PR merge, so it runs **autonomously** — no preview, no confirmation prompt.
 
@@ -52,7 +54,7 @@ If `git status` shows uncommitted changes — that is a signal something is off 
 
 ### 2. Gather facts about tests
 
-Run each configured gate, as configured (skip a key that is absent or `none`; run the `FE_*` gates only when the PR touched the frontend):
+Run each configured gate, as configured (a `none` gate is skipped quietly, an absent one is a ⚠ line; run the `FE_*` gates only when the PR touched `FE_PATHS`, or on every PR with a ⚠ line when `FE_PATHS` is absent):
 
 ```bash
 <TEST_CMD>
@@ -65,7 +67,7 @@ Run each configured gate, as configured (skip a key that is absent or `none`; ru
 <FE_BUILD_CMD>
 ```
 
-Unless `E2E_PATH` is `none`, also run the e2e suite under `E2E_PATH` on its own (with a Python test runner, `TEST_CMD` followed by the `E2E_PATH` directory). The separate run captures e2e coverage for the report (number passed and which tests were added/updated). If the PR diff has no new/changed files under `E2E_PATH` — note in the report "E2E not applicable: <reason>" referencing the heuristic from `/work-on-issue` (step 3.5).
+Unless `E2E_PATH` is `none`, also run the e2e suite on its own with `E2E_CMD` (absent → a ⚠ line, and the e2e line below says `not run separately`). The separate run captures e2e coverage for the report (number passed and which tests were added/updated). If the PR diff has no new/changed files under `E2E_PATH` — note in the report "E2E not applicable: <reason>" referencing the heuristic from `/work-on-issue` (step 3.5).
 
 If anything is red — **do not post the report**. Notify the user and stop. (In normal flow `/work-on-issue` has already run this to green before merge, so red tests here are an anomaly.)
 
@@ -95,11 +97,12 @@ Structure (English, 5 sections):
 ## Tests
 <one line per gate that ran, with the command exactly as configured in `.claude/flow.config.md`:>
 - `<TEST_CMD>`: ✅ <N passed>
-- e2e (`<E2E_PATH>`): ✅ <M passed> — <added `test_<feature>_e2e.py` / updated `test_<existing>_e2e.py` / E2E not applicable: <reason>>
+- e2e (`<E2E_PATH>`): ✅ <M passed> — <added `<new e2e test file>` / updated `<existing e2e test file>` / E2E not applicable: <reason>>
 - `<LINT_CMD>`: ✅
 - `<FORMAT_CMD>`: ✅
 - `<TYPECHECK_CMD>`: ✅
 - `<FE_…_CMD>`: ✅ <one line per FE gate that ran>
+- <one line per gate skipped: `<KEY>`: skipped (none) | ⚠ not configured>
 
 - AC coverage: <which AC are closed, which explicitly remain>
 - Traceability: <"no verification spec on this issue" OR copy the matrix, the mutation line and the spec gaps from the PR body's "Traceability" section verbatim. It is the durable record that each requirement, risk, edge case and invariant has a test the implementer did not write>

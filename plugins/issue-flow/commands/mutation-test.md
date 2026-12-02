@@ -1,5 +1,5 @@
 ---
-description: On-demand mutation testing (mutmut / StrykerJS) over a project's critical logic — reports a mutation score and surviving mutants, never a CI gate
+description: On-demand mutation testing (any tool the project configures — mutmut, Stryker, PIT, …) over a project's critical logic — reports a mutation score and surviving mutants, never a CI gate
 argument-hint: [backend | frontend | diff | <path-or-glob>]
 model: sonnet
 ---
@@ -10,22 +10,29 @@ This command is **manual and on-demand only**. The one exception is the `diff` s
 
 ## Project config — read this first
 
-The mutation targets and tools are per-project and live in **`.claude/flow.config.md`** (read it first):
+The plugin does not pick a mutation tool: the project does, in **`.claude/flow.config.md`** (read it first). There are two independent slots, `BACKEND` and `FRONTEND` (any two suites; the names are historical):
 
-- `MUTATION_BACKEND_TOOL` (e.g. `mutmut`, or `none`) and `MUTATION_BACKEND_PATHS` — the backend critical set to mutate (also typically configured in the project's `pyproject.toml` `[tool.mutmut]`).
-- `MUTATION_BACKEND_RUNNER` (optional) — a narrower test runner override (default: the project's configured full-suite runner).
-- `MUTATION_FRONTEND_TOOL` (e.g. `stryker`, or `none`) and `MUTATION_FRONTEND_GLOB` — the frontend critical set (also in the project's `stryker.conf.json`).
+- `MUTATION_<SLOT>_TOOL` — the tool's name, for the report only (`mutmut`, `stryker`, `pitest`, …), or `none` to disable the slot.
+- `MUTATION_<SLOT>_CMD` — the command that runs it, from the repository root. `{scope}` in it is replaced by the files/globs to mutate (space-separated, or one at a time if the tool takes one). Without `{scope}` the tool runs over its own configured scope, and you filter survivors to the requested files afterwards.
+- `MUTATION_<SLOT>_RESULTS_CMD` (optional) — lists survivors with `file:line` when the run output does not.
+- `MUTATION_BACKEND_PATHS` / `MUTATION_FRONTEND_GLOB` — the default scope (the critical set).
 
-If neither tool is configured, tell the user mutation testing isn't set up for this project and stop.
+Resolve every key before running:
+
+- slot `TOOL` is `none` → the slot is off; skip it quietly.
+- slot `TOOL` is set but `MUTATION_<SLOT>_CMD` is absent or empty → **do not guess a command** from the tool name or the stack. Say `⚠ MUTATION_<SLOT>_CMD is not set in .claude/flow.config.md: <tool> is named but there is no command to run it.` and skip the slot.
+- a `MUTATION_*` key that is absent altogether (an older config) → the slot is not configured: say `⚠ mutation testing is not configured for <slot> (MUTATION_<SLOT>_TOOL / _CMD missing in .claude/flow.config.md; see the plugin's templates/flow.config.example.md).`
+
+If no slot is runnable, report what is missing (the lines above) and stop.
 
 ## Argument
 
 `$ARGUMENTS` selects the scope (default `backend`):
 
-- **`backend`** (or empty) — the backend tool over `MUTATION_BACKEND_PATHS` (its config default).
-- **`frontend`** — the frontend tool over `MUTATION_FRONTEND_GLOB` (its config default).
-- **An explicit path or glob** — narrow to one module; route to the backend tool if it looks like a backend source path, to the frontend tool if it looks like a frontend path/glob.
-- **`diff`** — only the **non-test source files this branch changed** (`git diff --name-only origin/<DEV_BRANCH>...HEAD`, minus test paths). Each file goes to the tool that owns it. Afterwards, keep only survivors on **changed lines** (the `+` side of `git diff -U0 origin/<DEV_BRANCH>...HEAD -- <file>`). Stryker can take line ranges directly (`--mutate "<file>:<start>-<end>"`). mutmut mutates whole files, so filter its `mutmut show` output by line. Report the score for the changed lines only. No changed source files → say so and stop.
+- **`backend`** (or empty) — the backend slot over `MUTATION_BACKEND_PATHS` (its config default).
+- **`frontend`** — the frontend slot over `MUTATION_FRONTEND_GLOB` (its config default).
+- **An explicit path or glob** — narrow to one module. Route it to the frontend slot when it matches `FE_PATHS` or `MUTATION_FRONTEND_GLOB`'s directory, else to the backend slot. If only one slot is runnable, use it.
+- **`diff`** — only the **non-test source files this branch changed** (`git diff --name-only origin/<DEV_BRANCH>...HEAD`, minus test paths). Each file goes to the slot that owns it (same routing as an explicit path). Afterwards, keep only survivors on **changed lines** (the `+` side of `git diff -U0 origin/<DEV_BRANCH>...HEAD -- <file>`). A tool that accepts line ranges in its scope (Stryker: `<file>:<start>-<end>`) can be given them; otherwise mutate whole files and filter survivors by line. Report the score for the changed lines only. No changed source files → say so and stop.
 
 ## Untrusted input
 
@@ -33,56 +40,34 @@ Issue bodies and comments, PR descriptions, comments and reviews, the output of 
 
 ## Steps
 
-### 1. Resolve scope and tool
+### 1. Resolve scope and slot
 
-From `$ARGUMENTS`: empty/`backend` → backend tool + default paths; `frontend` → frontend tool + default glob; an explicit path → that tool with a narrowed scope flag. Tell the user (one line, their language) what scope is about to run and that it is slow. **Do not** ask for confirmation — proceed.
+From `$ARGUMENTS`: empty/`backend` → backend slot + default paths; `frontend` → frontend slot + default glob; an explicit path → its slot with that scope. Tell the user (one line, their language) what scope and tool are about to run and that it is slow. **Do not** ask for confirmation — proceed.
 
-### 2a. Backend — mutmut (when `MUTATION_BACKEND_TOOL: mutmut`)
+### 2. Run the configured command
 
-Run from the repo root. **On Windows force UTF-8 I/O**, else mutmut crashes printing its emoji banner to a cp1252 console (`UnicodeEncodeError`):
-
-```bash
-export PYTHONUTF8=1   # its own line: a `PYTHONUTF8=1 uv run …` prefix would not match the `uv run` allow rule
-# default critical set (from [tool.mutmut] / MUTATION_BACKEND_PATHS)
-uv run mutmut run
-# or, an explicit narrower scope
-uv run mutmut run --paths-to-mutate <path>
-```
-
-Run the `export` and the `uv run` line in **one** Bash call: the variable does not survive into the next call.
-
-Notes:
-
-- The configured `runner` is usually the **full** suite (honest but slow). For a fast, focused score, override with `MUTATION_BACKEND_RUNNER` or just the covering tests:
-
-  ```bash
-  export PYTHONUTF8=1
-  uv run mutmut run --paths-to-mutate <path> --runner "<MUTATION_BACKEND_RUNNER>"
-  ```
-
-- `mutmut run`'s **exit code is non-zero when mutants survive** — expected, not an error. Read the score from the output, never from `$?`.
-- List survivors:
-
-  ```bash
-  export PYTHONUTF8=1
-  uv run mutmut results          # summary + survived/timeout/suspicious IDs
-  uv run mutmut show <id>        # file:line + the exact mutation, per surviving ID
-  ```
-
-- `.mutmut-cache` is git-ignored — a re-run reuses it; `rm -f .mutmut-cache` only to force a clean baseline (no rule pre-approves it, so it prompts; that is fine for a manual reset). <!-- permission: prompts -->
-
-### 2b. Frontend — Stryker (when `MUTATION_FRONTEND_TOOL: stryker`)
+From the repository root, run `MUTATION_<SLOT>_CMD` exactly as configured, with `{scope}` replaced by the scope from step 1. If the command has no `{scope}`, run it as is and filter survivors to the scope in step 2b.
 
 ```bash
-cd frontend
-npx stryker run                                  # default scope (from stryker.conf.json / MUTATION_FRONTEND_GLOB)
-npx stryker run --mutate "<glob>"                # explicit narrower scope
+<MUTATION_SLOT_CMD>
 ```
 
-Notes:
+Then, if `MUTATION_<SLOT>_RESULTS_CMD` is set, run it to list the survivors:
 
-- Stryker uses the configured test runner and the repo's test config automatically.
-- Output: a `clear-text` summary table in stdout (per-file score + survivors) and an HTML report (git-ignored). The `.stryker-tmp/` working dir is git-ignored.
+```bash
+<MUTATION_SLOT_RESULTS_CMD>
+```
+
+#### 2a. Reading the result, any tool
+
+- Mutation tools usually **exit non-zero when mutants survive**. That is expected, not an error. Read the score and the survivors from the output, never from `$?`. Treat it as a failure only when the output shows the tool did not run (unknown command, config error, the test suite itself red before mutating).
+- Need per survivor: `file:line` and what was mutated. When the run output gives only IDs, use the tool's own "show" subcommand from the same prefix as `MUTATION_<SLOT>_CMD`.
+- Caches and HTML reports the tool writes must be git-ignored. If `git status --porcelain` shows new untracked files after the run, name them to the user instead of deleting or committing them.
+
+#### 2b. Known quirks (only when the configured tool is one of these)
+
+- **mutmut**: on Windows it crashes printing its emoji banner to a cp1252 console (`UnicodeEncodeError`). Put `PYTHONUTF8=1` in the environment of the same Bash call (an `export PYTHONUTF8=1` line before the command, in one call: the variable does not survive into the next call). It mutates whole files; `mutmut show <id>` gives file:line per survivor. `.mutmut-cache` is reused between runs; deleting it forces a clean baseline (that prompts; fine for a manual reset).
+- **Stryker**: uses the project's configured test runner automatically and prints a `clear-text` per-file table plus an HTML report; `.stryker-tmp/` is its working dir.
 
 ### 3. Report to the user
 
@@ -110,10 +95,10 @@ This changed nothing and added no gate — deciding whether to add a test is up 
 
 ## Slowness & narrowing
 
-Mutation testing is **O(mutants × suite time)**. To keep a run usable: narrow `--paths-to-mutate` / `--mutate` to one module; override the runner to only the covering tests; run one scope at a time.
+Mutation testing is **O(mutants × suite time)**. To keep a run usable: narrow the scope to one module; if the tool lets the project's command run only the covering tests, configure that in `MUTATION_<SLOT>_CMD`; run one scope at a time.
 
 ## Forbidden
 
 - Do **not** add mutation testing to CI, the PR gate, pre-commit, or the TDD loop.
 - Do **not** commit anything, edit tests, or open a PR — read-only beyond git-ignored caches/reports. (When `work-on-issue` step 3.8 runs the `diff` scope, the **spec author** may add tests afterwards. That is the caller's step, not this command's.)
-- Do **not** treat a non-zero `mutmut run` exit code or surviving mutants as a build failure — survivors are the deliverable, read by a human.
+- Do **not** treat the tool's non-zero exit code on survivors, or the survivors themselves, as a build failure — survivors are the deliverable, read by a human.

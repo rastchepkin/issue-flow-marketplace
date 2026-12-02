@@ -10,6 +10,10 @@ Run the platform's living BDD regression (playwright-bdd, `<BDD_DIR>/features/**
 
 Read **`.claude/flow.config.md`**: `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CMD`, `BDD_REPORT_DIR`, `DEV_BRANCH`, `DEPLOY_DEV_BASE_URL`, `DEPLOY_VERIFY`, `DEPLOY_VERIFY_SKILL`, `BDD_WORKTREE_PORT` (for `-ref` / `-baseline`), `USER_LANGUAGE`. If `BDD` is not `on`, say that BDD is off in this project (setup: the plugin's APPLY.md Phase 7.6) and stop.
 
+**Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then. With `BDD: on`, `BDD_DIR`, `BDD_GEN_CMD` and `BDD_TEST_CMD` are required: if any is absent, list the missing keys and stop.
+
+**What BDD is built on.** The plugin's BDD capability runs on playwright-bdd (Node + Playwright driving the app's web UI or HTTP API), whatever language the app itself is written in; `bdd-trace.mjs` reads Playwright's JSON report. If `BDD_DIR` has no Playwright setup (no `playwright.bdd.config.ts`, or `npx playwright --version` fails), say that BDD is enabled but not installed (setup: APPLY.md Phase 7.6) and stop. Do not install anything.
+
 ## Arguments
 
 - **scope** (default `all`):
