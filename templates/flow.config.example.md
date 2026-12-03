@@ -183,7 +183,9 @@
                                   GitHub *prerelease* `regression-<sha7>` (free, permanent, tied to the shipped commit), on a PRIVATE or
                                   INTERNAL repo only; on a public repo it stays local. release-asset-public = publish on a public repo
                                   too (the screenshots become public: only with fake test data). none = keep it local only -->
-- BDD_WORKTREE_PORT: 3999    <!-- a port nothing else uses: runs in a clean DEV_BRANCH worktree start their own app on it -->
+- BDD_WORKTREE_PORT: 3999    <!-- a port nothing else uses: runs in a clean DEV_BRANCH worktree start their own app on it.
+                                  Reserve a block: an app may also take the next port (a separate API on +1). Parallel
+                                  /batch-work slot k uses BDD_WORKTREE_PORT+4k .. +4k+3, so keep +0 .. +4*BATCH_PARALLEL+3 free -->
 
 ## Spec Kit (optional; /issue-flow:spec-to-issues, and epic handling in /work-on-issue and /batch-work)
 <!-- For features too big for one issue: design them with GitHub Spec Kit (/speckit-specify → /speckit-clarify →
