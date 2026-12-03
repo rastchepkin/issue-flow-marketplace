@@ -85,6 +85,17 @@ scored by an isolated judge sub-agent against the issue's AC, the test diff, and
 `low` is auto-accepted; `medium`/`high` stops and asks. Either way the change is recorded in the PR
 body's "Test changes" section and in the `/report` comment — nothing lands unrecorded.
 
+### Technical questions do not stop the run
+
+The issue's product requirements are fixed; the client accepts the work against them. With
+`DECISION_JUDGE: on`, an open spec question (an ambiguous AC, a requirement that cannot get a test, a
+spec test that looks wrong) goes to an isolated decision judge first. Questions whose every answer
+leaves the product the same are settled by the judge and recorded in an `issue-flow:decision` comment
+on the issue, in the PR body and in the `/report`; manual checks it leaves are listed for acceptance.
+Questions that change what the client sees still go to the user. To overrule a recorded decision
+before the merge, comment on the issue and re-run `/issue-flow:work-on-issue`; after the merge, open a
+new issue.
+
 ### Manual prod steps live on the issue
 
 When a task needs something done outside the code to go live — an env var, a secret, a hosting/infra

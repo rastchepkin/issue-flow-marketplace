@@ -131,6 +131,25 @@
                                   deny-list rules (deleted test file, new skip/xfail, tests outside
                                   the modules the issue touches). -->
 
+## Decision judge (/issue-flow:work-on-issue section "Decision judge", /issue-flow:batch-work Step A)
+<!-- The issue's product requirements are fixed: the client accepts the work against them. Questions whose every
+     answer leaves the product the same (how a requirement is tested, a `manual`/`no-bdd` mark, internal design,
+     tool versions, test infrastructure, an additive migration) need no person. With DECISION_JUDGE: on, an isolated
+     read-only sub-agent sorts each open question into product / technical / answered-by-the-issue. It settles
+     the technical ones itself and records each decision on the issue (`issue-flow:decision` comment), in the PR
+     body, in the /report comment and in the batch wrap-up, with a list of manual checks to do before acceptance.
+     Product questions still stop, and so do security findings, merge conflicts, red CI and the author gate.
+     off (also when the key is missing) = every spec/AC question stops and asks, as before. -->
+- DECISION_JUDGE: on
+- DECISION_JUDGE_MODEL: opus  <!-- it replaces a human decision, like the test judge — do not cheap out -->
+- CI_CHANGES: judge           <!-- ask | judge. A CI workflow / deploy-config edit an issue needs.
+                                   ask (also when missing) = always stops and asks.
+                                   judge = goes ahead only when the issue author passed ISSUE_AUTHOR_GATE as
+                                   OWNER/MEMBER/COLLABORATOR, an AC names the change, the decision judge clears it,
+                                   and the diff only adds or updates (no removed/disabled jobs or steps, no change to
+                                   triggers, permissions, secrets or the required check, new actions SHA-pinned).
+                                   Keep `ask` on a repo where ISSUE_AUTHOR_GATE is off. -->
+
 ## Spec-driven tests (/issue-flow:plan-issue step 4, /issue-flow:work-on-issue steps 3.0, 3.8, 3.9)
 <!-- When one agent writes both the code and its tests, the tests tend to confirm the code rather
      than the requirement. With SPEC_TESTS: on, /plan-issue numbers the AC (AC-1…) and adds a

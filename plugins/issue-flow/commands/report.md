@@ -111,9 +111,13 @@ Structure (English, 5 sections):
 - Existing-test changes: <"none" OR list — `path/to/test_file.py::test_name` — deleted/rewritten/skipped. Judge: low|medium|high (<ac_fit>, <coverage>, <blast_radius>). Accepted: automatically / confirmed by user / `-bypass` / deny-list override. Reason: <…>>
 
   This line is the durable record of the step-3.6 gate. Auto-accepted changes are exactly the ones no human looked at, so they must be **more** visible here, not less — read them off the PR body's "Test changes" section, which `/work-on-issue` step 5 fills in.
+- Decisions without a stop: <"none" OR copy the PR body's "Decisions made without a stop" list verbatim: `<ID> (step <step>) — <question> → <decision>`. If the PR body has no such section, read the issue's `<!-- issue-flow:decision -->` comments instead.>
+
+  Like auto-accepted test changes, these are decisions no person made, so the report shows each one.
 
 ## Remaining
 <either "nothing, AC fully closed", or an explicit list of what is not done and why — e.g., split off into follow-up issue #M>
+<if any decision above has a manual check, add: "Manual checks before acceptance:" with one item per check. They are part of what remains until someone does them.>
 <if the issue body has a `## Prod checklist`, add one line: "Manual prod steps: see `## Prod checklist` in the issue body — `/push-to-prod` gates the release on them." Do not copy the items here; the issue body is their single place.>
 ```
 
