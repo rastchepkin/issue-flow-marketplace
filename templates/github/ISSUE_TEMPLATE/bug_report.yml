@@ -57,3 +57,14 @@ body:
         - EDGE-1:
     validations:
       required: false
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions
+      description: >-
+        Choices settled before work, one per line, so the unattended run does not stop to ask: an approved
+        new DB migration or CI edit (name it exactly), versions, how a requirement is verified, a pick
+        between two approaches. Say who settled it. No "TBD" and no open questions here: settle them first.
+        Delete if none.
+    validations:
+      required: false

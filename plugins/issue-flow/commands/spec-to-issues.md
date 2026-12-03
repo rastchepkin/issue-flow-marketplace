@@ -23,7 +23,7 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 
 ## Project config — read this first
 
-Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `BDD`, `BDD_DIR`, `USER_LANGUAGE`. If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `BDD`, `BDD_DIR`, `USER_LANGUAGE`, and for the readiness check `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `opus`), `CI_CHANGES` (missing → `ask`). If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
 **Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then.
 
@@ -71,7 +71,11 @@ Check, and list what you find for the sign-off:
 - **Constitution.** A plan decision that violates a MUST principle and is not justified in `plan.md`'s Complexity Tracking.
 - **Story size.** A story that the plan shows to be several days of work, or that touches most of the codebase. Suggest splitting it in the spec (`/speckit-specify` refinement) before issuing.
 
-A finding here is a fork in the default mode (ask). Under `-auto`, only an uncovered FR or a constitution violation stops; the rest is reported in the final message.
+- **Readiness, per story.** Run `/issue-flow:plan-issue` step 4.5 on each story: the spec's text for it, plus `plan.md`, `contracts/` and the code the plan touches. Find every decision its work run would otherwise stop for: a deferred choice ("TBD", an unpicked "X or Y" in `plan.md` or `research.md`), an ambiguous AC, a requirement that cannot get a test as written, a new DB migration, a CI or deploy-config edit, a new dependency or version, a pinned scenario that changes. Sort each as product or technical by the decision judge's definitions.
+
+A finding here is a fork in the default mode (ask). Under `-auto`, only an uncovered FR, a constitution violation, or a readiness finding that only a person can answer stops (a product question, or a technical one the decision judge escalated, or every technical one with the judge off); the rest is reported in the final message.
+
+**Where readiness answers go.** A product answer changes the spec: write it into `spec.md` (reword the AC so it has one reading, add an ID, or add a line to Assumptions), and list the change for the sign-off like the step-3 edits. A test-level decision is a `(manual: …)` / `(no-bdd: …)` mark on the ID in `spec.md`, carried into the issue verbatim. Everything else (scope approvals, versions, test approach, a pick between approaches) is one line in the story issue's `## Decisions` section, saying who settled it. Under `-auto`, technical findings go to the decision judge first, exactly as `/issue-flow:plan-issue` step 4.5 says. Hard limits are never pre-settled (same step).
 
 ### 5. Draft the issues
 
@@ -135,8 +139,14 @@ Interface (what tests may rely on)
 ## Changes scenarios
 <only with BDD: on: existing scenarios in <BDD_DIR>/features that pin behavior this story changes — `features/<area>/<file>.feature` — "<title>" — <what changes>; omit otherwise>
 
+## Decisions
+<from the step-4 readiness check, for this story only; omit when it found nothing>
+Settled before work. The work run treats each line as answered and does not stop on it.
+- Scope: additive DB migration — <table, columns>. Approved by the user at sign-off.
+- <topic or ID>: <decision>. <Approved by the user at sign-off | Decision judge, unattended planning>.
+
 ## Implementation plan (draft)
-<3–6 bullets from plan.md relevant to this story. The story that carries the shared foundation (schema, base models, config) lists it here.>
+<3–6 bullets from plan.md relevant to this story. The story that carries the shared foundation (schema, base models, config) lists it here. No open choices: every "X or Y" is settled under ## Decisions.>
 
 ## Dependencies
 Blocked by #<issue of the story this depends on>   ← omit the section when `Depends on: none`
@@ -170,6 +180,12 @@ Show a compact, non-engineer-readable summary in `USER_LANGUAGE` and **wait**:
 
 ЧТО ПОПРАВИЛ В SPEC (шаг 3): <ID проставлены / риски составлены: RISK-1 …, RISK-2 …>
 ПРОВЕРКА (шаг 4): <все FR покрыты | FR-007 не покрыт ни одной историей — …>
+РЕШЕНИЯ ДО СТАРТА (чтобы задачи прошли без остановок):
+  Нужен твой ответ (меняет то, что увидит клиент):
+  1. №<k> AC-5 — <вопрос простыми словами>: а) <…> б) <…>. Предлагаю <…>.
+  Решил сам (техника, продукт не меняется; поправь, если не согласен):
+  2. №<k> <что> → <решение>.
+  Ран всё равно остановится на: <жёсткие пределы; иначе строку опускаем>
 УЖЕ ЕСТЬ: <истории, по которым задачи уже заведены; расхождения со spec>
 РУЧНЫЕ ШАГИ В ПРОДЕ: <если есть, по задачам>
 
@@ -177,7 +193,7 @@ Show a compact, non-engineer-readable summary in `USER_LANGUAGE` and **wait**:
 Заводить так? Можно поменять очередь (Todo/Backlog) по каждой задаче или поправить spec.
 ```
 
-On edits to the spec, update `spec.md` and re-show. The issues must match what was approved.
+On edits to the spec, update `spec.md` and re-show. A plain "ок" accepts the recommendation for each unanswered question under **Нужен твой ответ** and approves every **Решил сам** line. The issues must match what was approved, `## Decisions` included.
 
 ### 7. The spec PR — the design lands in `DEV_BRANCH` first
 
@@ -235,6 +251,7 @@ One message in `USER_LANGUAGE`:
 
 - Do not run `/speckit-tasks`, `/speckit-implement`, `/speckit-converge` or `speckit.github.taskstoissues` as part of this flow, and do not create issues from `tasks.md`.
 - Do not write tests or code, and do not put test code into an issue.
+- Do not create a story issue that leaves a decision to the work run: no "TBD", no open questions, no unpicked "X or Y" (step 4, readiness).
 - Do not add scope the spec does not contain. A gap you notice is a question for the sign-off, not an AC you invent.
 - Do not edit an existing story issue. Report drift; the user decides.
 - Do not put another story's IDs into a story issue (see step 5).

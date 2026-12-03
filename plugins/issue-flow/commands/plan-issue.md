@@ -29,6 +29,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - spec-driven tests → `SPEC_TESTS` (default `on`; any value but `off` → write the spec here; `off` → plain AC with no IDs and no `## Verification spec`). A spec signed off here is stronger than the one `/work-on-issue` 3.0a drafts unattended for issues that lack it, so write it here whenever it applies.
 - BDD regression → `BDD` (`on` | `off`), `BDD_DIR` (where `features/` lives; step 4's `## Changes scenarios`)
 - user-facing chat language → `USER_LANGUAGE`
+- decision judge → `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `opus`), `CI_CHANGES` (`ask` | `judge`, missing → `ask`). Used by the readiness check (step 4.5).
 
 If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
@@ -48,7 +49,8 @@ Behavior depends on the flag parsed in Arguments.
 
 - the task sounds vague and 1–3 clarifying questions are needed to formulate AC;
 - a potential duplicate is found — user decision required (new / comment on existing / drop topic);
-- ambiguity of type (feature vs bug) that cannot be resolved from context.
+- ambiguity of type (feature vs bug) that cannot be resolved from context;
+- a question the readiness check (step 4.5) found that only a person can answer: a product question, or a technical one the decision judge escalated (or every technical one, when the judge is off).
 
 **default — product review.** Do **not** create the issue silently. First run the product-review pre-flow (step 0 below): UX exploration when the frontend is touched, a short discussion, and an explicit plan + AC sign-off. Only after the user approves do you proceed to steps 2–5. The duplicate/type forks above still apply (raise them during the discussion). All pre-flow output is in `USER_LANGUAGE`.
 
@@ -64,7 +66,7 @@ Goal: let a non-engineer (a manager) shape and approve the change before it beco
 
 **0.2. Discuss the change.** Talk it through with the user in `USER_LANGUAGE`: confirm the goal, scope, edge cases, and what is explicitly out of scope. Ask the 1–3 clarifying questions you would otherwise defer. Surface duplicate/overlap findings here if step 3's context-gathering (which you may do early) turns any up.
 
-**0.3. Present the plan + AC for sign-off.** Before creating anything, post a compact, **non-engineer-readable** summary in `USER_LANGUAGE` and **wait for approval**:
+**0.3. Present the plan + AC for sign-off.** First run the readiness check (step 4.5) on the AC and spec you are about to show, and put what it finds in the **РЕШЕНИЯ ДО СТАРТА** block. Then, before creating anything, post a compact, **non-engineer-readable** summary in `USER_LANGUAGE` and **wait for approval**:
 
 ```markdown
 Согласуем перед заведением задачи:
@@ -89,6 +91,13 @@ UX (если был /ux-explore)
 Всегда должно выполняться: INV-1 <правило, которое не нарушается никогда>; …
 (по каждому пункту отдельный агент напишет тест до кода — допиши, если чего-то не хватает)
 
+РЕШЕНИЯ ДО СТАРТА (проверка готовности, шаг 4.5; блок опускаем, если она ничего не нашла)
+Нужен твой ответ (меняет то, что увидит клиент):
+1. <вопрос простыми словами> — а) <…> б) <…>. Предлагаю <…>, потому что <…>.
+Решил сам (техника, продукт не меняется; поправь, если не согласен):
+2. <что> → <решение>. <почему, полстроки>
+Ран всё равно остановится на: <только жёсткие пределы из шага 4.5; иначе строку опускаем>
+
 ВНЕ ЗАДАЧИ
 <что сознательно не делаем сейчас>
 
@@ -104,7 +113,7 @@ UX (если был /ux-explore)
 
 The **КОГДА** line is what decides the backlog label: "в бэклог" → create with `BACKLOG_LABEL`, "берём сейчас" → create without it. An explicit `-backlog` flag pre-fills the recommendation but the user's answer still wins.
 
-On "ок" → proceed to step 2 with the agreed plan/AC as the basis for the body. On edits → revise and re-confirm. The English issue body (steps 4–5) must match what was approved here.
+On "ок" → proceed to step 2 with the agreed plan/AC as the basis for the body. A plain "ок" accepts the recommendation for every question under **Нужен твой ответ** that the reply does not answer, and approves every line under **Решил сам**. On edits → revise and re-confirm. The English issue body (steps 4–5) must match what was approved here, including the `## Decisions` section of step 4.5.
 
 ### 1. Clarify scope (only if needed)
 
@@ -225,8 +234,16 @@ Invariants
 Interface (what tests may rely on)
 - `<module.function(args) -> result>`, raises `<Error>` (new | existing)
 
+## Decisions
+<from the readiness check (step 4.5); omit when it found nothing>
+Settled before work. The work run treats each line as answered and does not stop on it.
+- Scope: additive DB migration — <table, columns>. Approved by the user at sign-off.
+- Scope: CI workflow edit — <file: what changes>. Approved by the user at sign-off.
+- Versions: <tool / runtime / package at version, in line with what the repo pins>. Decision judge, unattended planning.
+- AC-3: verified through <test level / tool>, because <…>. Approved by the user at sign-off.
+
 ## Implementation plan (draft)
-<optional: 3–6 plan bullets — memory for the next session>
+<optional: 3–6 plan bullets — memory for the next session. No open choices: every "X or Y" is settled under ## Decisions.>
 
 ## Affected existing tests (preliminary)
 <optional, if the task changes a contract / removes behavior>
@@ -266,9 +283,43 @@ After deploy:
 
 ## Verification spec
 <same shape as for a feature: RISK-* for the adjacent behavior the fix could break, EDGE-*, INV-*, Interface>
+
+## Decisions
+<same as for a feature; omit when step 4.5 found nothing>
 ```
 
 Title — short, to the point, English, prefixed with `[feat]` or `[bug]`.
+
+### 4.5. Readiness check — leave no decision for the work run
+
+`/issue-flow:work-on-issue` runs unattended, often inside `/issue-flow:batch-work`. Every question it meets mid-run costs a stopped task, a person pulled back in, and a re-run. Decide everything now, while the person is here and nothing is built yet. The bar: **a run of this issue goes from branch to merge without asking anything**, except at the hard limits below, which stop by design. In default mode this check already ran inside step 0.3. Here, only make sure the body carries what was approved there. Under `-auto` it runs here, after step 4's draft and before step 5.
+
+Read the drafted body and the code it touches: the files from "Proposed solution", their callers and tests, and the CI workflows and manifests where relevant. Find every place where the work run would have to choose. These are the same things the batch preflight's spec check and the work run's ⚖ forks look for:
+
+1. **A deferred choice in the text.** "TBD", "to be decided", "open question", "if needed", "as appropriate", "e.g.", "or similar", "X or Y" in "Proposed solution" or "Implementation plan", two libraries or approaches named with no pick. Each is a question.
+2. **An ambiguous requirement.** Two readings of an ID lead to different tests or different behavior: a missing number or limit, an unclear actor, "fast", "correct", "as before" with no reference, a case the AC skip (the last member leaves, two users change the same thing at once, the list is empty).
+3. **A requirement that cannot get a test as written.** With `BDD: on`, an AC no UI or HTTP API can observe (an email actually delivered, a scheduled job, a log line, a figure under load) → `(no-bdd: <reason>)`. One no automated test can check in this codebase (a real third-party service, a timing race the test stack cannot produce, a visual judgment) → `(manual: <reason>)`, saying what a person checks. One the current code cannot test without a large refactor → decide now: a preparatory issue "make <area> testable", created first and named as `Blocked by #<N>` under `## Dependencies`, or a `(manual: …)` mark. Prefer automated verification where it is honest.
+4. **Work a normal run treats as out of scope.** A new DB migration, a CI workflow or deploy-config edit, a new dependency, a runtime or tool version. Name each one exactly: which table and columns, which workflow file and what changes in it, which package at which version, in line with what the repo already pins.
+5. **Pinned behavior that changes.** With `BDD: on`, a scenario that pins behavior this issue changes and is missing from `## Changes scenarios` → add it.
+6. **A manual step outside the code** → `## Prod checklist` (step 4).
+
+**Sort each finding** with the decision judge's definitions (`/issue-flow:work-on-issue`, section "Decision judge"). It is **product** if at least one option changes what the client can observe and would check against the spec (screens, flows, texts, permissions, data kept or deleted, business rules and numbers, public API responses), or fills in a business rule the request does not state. Otherwise it is **technical**. When unsure, product.
+
+**Settle each one.**
+
+- **Default mode:** the **РЕШЕНИЯ ДО СТАРТА** block of the step-0.3 sign-off. Product findings go under **Нужен твой ответ**, each as an either/or with your recommendation. Technical findings go under **Решил сам**, each with the option you picked by the judge's rules: the smallest change inside this issue's scope, following what the codebase already does, keeping automated verification where it can. The user's "ок" approves them, and any line can be overruled there.
+- **`-auto`:** product findings are a fork (Mode): ask them as the step-1 clarifying questions. Technical findings go to the decision judge when `DECISION_JUDGE` is `on`: dispatch it with the prompt from `/issue-flow:work-on-issue`'s "Decision judge" section, model `DECISION_JUDGE_MODEL`, step `planning`, the drafted body in place of the issue ("draft issue, not yet created" in place of `#<N>`), facts and neutral options only. What it decides goes into the body. What it escalates is asked together with the product findings. With the judge off, ask the technical findings too, in the same message.
+
+**Write the outcome into the body, not into a comment.** The issue does not exist yet, so the requirement itself can still be made exact:
+
+- an ambiguous ID → rewrite it so it has one reading (the number, the actor, the case);
+- a test-level decision → the `(no-bdd: …)` / `(manual: …)` mark at the end of the ID's line;
+- a missing case that is in scope → a new ID; out of scope → one line in "Proposed solution" saying so;
+- everything else (scope approvals, versions, test approach, a pick between two approaches) → one line under `## Decisions`, saying who settled it: `Approved by the user at sign-off` or `Decision judge, unattended planning`.
+
+**Hard limits are never pre-settled.** These are: weakening authentication, authorization, validation, secrets handling or an audit trail; deleting or rewriting existing user data, or a destructive migration; removing or renaming a public API; a CI or deploy-config edit while `CI_CHANGES` is `ask`. If the issue really needs one, keep it as a requirement, but not under `## Decisions`. Say in the sign-off's **Ран всё равно остановится на** line (under `-auto`, in the final message) that the run will stop there for a person. A CI edit under `CI_CHANGES: judge` may be settled here; the work run still checks the issue author and the diff before the push.
+
+After this step the body has no "TBD", no open question, no unpicked "X or Y", and no section of open questions.
 
 ### 5. Create
 
@@ -292,11 +343,12 @@ A missing `PROD_ACTION_LABEL` is created the same way as the backlog label below
 
 `/issue-flow:work-on-issue` removes this label at its step 1.5 when the issue is actually taken into work, so a board view filtered on `-label:<BACKLOG_LABEL>` shows exactly the active queue.
 
-Return the user the number and URL of the created issue in one line, and say which queue it landed in (Todo or Backlog).
+Return the user the number and URL of the created issue in one line, and say which queue it landed in (Todo or Backlog). Under `-auto`, add one line per `## Decisions` entry the judge settled, and name any hard limit the run will stop at (step 4.5).
 
 ## Forbidden
 
 - Do not create files in `.claude/plans/`, `notes/` (for an active task), or `*-plan.md` at the repo root. The plan lives **only** in the issue body.
+- Do not create an issue that leaves a decision to the work run: no "TBD", no "open questions", no "to be decided during implementation", no unpicked "X or Y" (step 4.5). Settle it now, or ask.
 - Do not write the tests, or test code, into the issue. The spec says *what* must hold. The test author decides *how* to check it.
 - Do not use `gh issue create` — only `mcp__github__issue_write`. The scoped `gh` exceptions are creating a missing `BACKLOG_LABEL` or `PROD_ACTION_LABEL` (step 5). They are label mutations, not issue operations.
 - Under `-auto`, do not show a preview before creation when the discussion is clear — that mode is autonomous. (Default mode is the opposite: the step 0.3 sign-off is required before creating.)

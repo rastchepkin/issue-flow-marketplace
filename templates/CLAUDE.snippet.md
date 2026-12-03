@@ -85,6 +85,16 @@ scored by an isolated judge sub-agent against the issue's AC, the test diff, and
 `low` is auto-accepted; `medium`/`high` stops and asks. Either way the change is recorded in the PR
 body's "Test changes" section and in the `/report` comment — nothing lands unrecorded.
 
+### An issue is ready before it is worked
+
+`/issue-flow:plan-issue` and `/issue-flow:spec-to-issues` run a readiness check before they create an
+issue. Every choice the work run would otherwise stop for is settled in the sign-off and written into
+the issue: an ambiguous AC, a requirement that cannot get a test, a new migration, a CI edit, a version,
+an unpicked "X or Y". The answer becomes a reworded AC, a `(manual: …)` / `(no-bdd: …)` mark, or a line
+under `## Decisions`. `/issue-flow:work-on-issue` treats `## Decisions` as answered and does not stop
+on it. An issue body never carries "TBD" or a list of open questions. Hard limits (weaker auth, deleted
+data, a removed public API) are never pre-settled: the run still stops there.
+
 ### Technical questions do not stop the run
 
 The issue's product requirements are fixed; the client accepts the work against them. With

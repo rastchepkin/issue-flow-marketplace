@@ -86,6 +86,11 @@ Three properties hold the flow together:
   pass because they were shaped to fit the code.
 - **Every command is resumable.** `/work-on-issue N` inspects branch, PR, and report state and
   re-enters at the right step, so a dead or dormant session costs one re-invocation, not a restart.
+- **Decisions are made before the work, not during it.** `/plan-issue` and `/spec-to-issues` run a
+  readiness check before creating an issue. It finds every choice the work run would otherwise stop
+  for: an ambiguous AC, a requirement that cannot get a test, a migration, a CI edit, a version. Each
+  one is settled in the sign-off and written into the issue: a reworded AC, a `manual`/`no-bdd` mark,
+  or a `## Decisions` section. The work run reads that section as already answered.
 - **Nothing waits on a human that does not have to.** Low-risk test edits are judged by a sub-agent
   instead of a prompt. So are open spec questions: a decision judge settles the technical ones (how a
   requirement is tested, internal design, versions) and records each decision for the user to read
