@@ -72,7 +72,9 @@
 - BATCH_PARALLEL: 1          <!-- 1 = one issue at a time in the main tree (default); 2–3 is a sensible maximum (tokens, rate limits, CPU) -->
 - WORKTREE_SETUP_CMD: none   <!-- run in each fresh worktree before work starts; required for BATCH_PARALLEL > 1, e.g.
                                   `cp /abs/path/to/repo/.env .env && echo "TEST_DB_SUFFIX=_s{slot}" >> .env && npm ci && uv sync`
-                                  (an absolute path: where the harness puts an agent's worktree is not fixed) -->
+                                  (an absolute path: where the harness puts an agent's worktree is not fixed).
+                                  If the harness cannot make a worktree (on Windows: drive letter C: vs c:), the batch makes
+                                  its own under .issue-flow/worktrees/batch-s{slot} and runs this command there -->
 
 ## Project board (optional — used by /issue-flow:work-on-issue step 1.5 to move the card to "In Progress")
 <!-- The board uses GitHub's DEFAULT three columns: Todo / In Progress / Done. Two of the three
