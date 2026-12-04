@@ -96,6 +96,7 @@ UX (если был /ux-explore)
 1. <вопрос простыми словами> — а) <…> б) <…>. Предлагаю <…>, потому что <…>.
 Решил сам (техника, продукт не меняется; поправь, если не согласен):
 2. <что> → <решение>. <почему, полстроки>
+3. по смыслу: <требование А> и <требование Б> спорят по букве, когда <случай> → <как читаем>. Текст требований не меняю.
 Ран всё равно остановится на: <только жёсткие пределы из шага 4.5; иначе строку опускаем>
 
 ВНЕ ЗАДАЧИ
@@ -305,12 +306,13 @@ Read the drafted body and the code it touches: the files from "Proposed solution
 
 1. **A deferred choice in the text.** "TBD", "to be decided", "open question", "if needed", "as appropriate", "e.g.", "or similar", "X or Y" in "Proposed solution" or "Implementation plan", two libraries or approaches named with no pick. Each is a question.
 2. **An ambiguous requirement.** Two readings of an ID lead to different tests or different behavior: a missing number or limit, an unclear actor, "fast", "correct", "as before" with no reference, a case the AC skip (the last member leaves, two users change the same thing at once, the list is empty).
+2a. **Requirements that collide word for word.** Two requirements that cannot both hold literally in some case, or one that, taken literally, stops the product from doing what the request asks. Example: "the last admin of a group cannot be removed" against "deleting a group removes its members". Look for them on purpose: they read fine one at a time, and the work run meets them only when a test for one fails because of the other. Settle each one by the decision judge's `reading` rule (`/issue-flow:work-on-issue`, "Decision judge"): when exactly one reading keeps the purpose of both, gives nobody a permission or capability the request does not give, and changes nothing the client sees in the cases each was written for, that reading is the answer. Write it under `## Decisions` as `- Reading of AC-3 with AC-7: <the reading>`, and leave both requirements' text as it is. Otherwise it is a product finding.
 3. **A requirement that cannot get a test as written.** With `BDD: on`, an AC no UI or HTTP API can observe (an email actually delivered, a scheduled job, a log line, a figure under load) → `(no-bdd: <reason>)`. One no automated test can check in this codebase (a real third-party service, a timing race the test stack cannot produce, a visual judgment) → `(manual: <reason>)`, saying what a person checks. One the current code cannot test without a large refactor → decide now: a preparatory issue "make <area> testable", created first and named as `Blocked by #<N>` under `## Dependencies`, or a `(manual: …)` mark. Prefer automated verification where it is honest.
 4. **Work a normal run treats as out of scope.** A new DB migration, a CI workflow or deploy-config edit, a new dependency, a runtime or tool version. Name each one exactly: which table and columns, which workflow file and what changes in it, which package at which version, in line with what the repo already pins.
 5. **Pinned behavior that changes.** With `BDD: on`, a scenario that pins behavior this issue changes and is missing from `## Changes scenarios` → add it.
 6. **A manual step outside the code** → `## Prod checklist` (step 4).
 
-**Sort each finding** with the decision judge's definitions (`/issue-flow:work-on-issue`, section "Decision judge"). It is **product** if at least one option changes what the client can observe and would check against the spec (screens, flows, texts, permissions, data kept or deleted, business rules and numbers, public API responses), or fills in a business rule the request does not state. Otherwise it is **technical**. When unsure, product.
+**Sort each finding** with the decision judge's definitions (`/issue-flow:work-on-issue`, section "Decision judge"). It is **product** if at least one option changes what the client can observe and would check against the spec (screens, flows, texts, permissions, data kept or deleted, business rules and numbers, public API responses), or fills in a business rule the request does not state. Otherwise it is **technical**. A word-for-word collision (2a) that the `reading` rule settles counts as technical for where it goes, and its sign-off line starts with `по смыслу:`, so the user sees it is about how the requirements read. When unsure, product.
 
 **Settle each one.**
 

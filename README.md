@@ -90,7 +90,9 @@ Three properties hold the flow together:
   readiness check before creating an issue. It finds every choice the work run would otherwise stop
   for: an ambiguous AC, a requirement that cannot get a test, a migration, a CI edit, a version. Each
   one is settled in the sign-off and written into the issue: a reworded AC, a `manual`/`no-bdd` mark,
-  or a `## Decisions` section. The work run reads that section as already answered.
+  or a `## Decisions` section. The work run reads that section as already answered. Requirements
+  that collide word for word are read by their purpose (deleting a group may remove its last admin),
+  never by granting a permission the spec does not give.
 - **Nothing waits on a human that does not have to.** A test edit the issue's requirements call for
   is accepted by a sub-agent judge instead of a prompt; only an edit no requirement explains stops. So are open spec questions: a decision judge settles the technical ones (how a
   requirement is tested, internal design, versions) and records each decision for the user to read

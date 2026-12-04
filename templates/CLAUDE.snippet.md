@@ -98,6 +98,12 @@ under `## Decisions`. `/issue-flow:work-on-issue` treats `## Decisions` as answe
 on it. An issue body never carries "TBD" or a list of open questions. Hard limits (weaker auth, deleted
 data, a removed public API) are never pre-settled: the run still stops there.
 
+Requirements are read by their purpose where their words collide. "The last admin cannot be removed"
+is not broken by deleting the group, and the readiness check (or, mid-run, the decision judge) may
+write that reading down as `Reading of AC-3 with AC-7: …`. A reading never gives anyone a permission
+or capability the spec does not give: "members may make themselves admin" is a product change, and
+it stops for a person. Readings are listed apart in the batch wrap-up, for checking at acceptance.
+
 ### Technical questions do not stop the run
 
 The issue's product requirements are fixed; the client accepts the work against them. With

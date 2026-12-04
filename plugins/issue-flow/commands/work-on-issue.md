@@ -82,7 +82,7 @@ In all other cases — proceed to the end without pauses.
 
 ## Decision judge — technical forks do not stop the run
 
-The issue's product requirements come from the product side, and the client accepts the work against them. The engineering choices are the team's. A question whose every answer leaves the product the same needs no person: how a requirement is verified, how a piece is built, which tool version to pin. Stopping an unattended run for it costs a parked task and a re-run. A question whose answer changes what the client will see does need a person. The decision judge is an isolated sub-agent that tells the two apart, settles the technical questions, and records each decision on the issue, so the user can read them afterwards instead of answering them mid-run.
+The issue's product requirements come from the product side, and the client accepts the work against them. The engineering choices are the team's. A question whose every answer leaves the product the same needs no person: how a requirement is verified, how a piece is built, which tool version to pin. Stopping an unattended run for it costs a parked task and a re-run. A question whose answer changes what the client will see does need a person. Between the two sits a requirement that, read word for word, collides with another one or with the product working at all, while its purpose is plain: a rule that a group keeps its last admin is not broken by deleting the group. The judge may settle such a collision by the requirements' purpose (class `reading`), but never by giving anyone a permission or capability the spec does not give. The decision judge is an isolated sub-agent that tells the two apart, settles the technical questions, and records each decision on the issue, so the user can read them afterwards instead of answering them mid-run.
 
 **When.** Only with `DECISION_JUDGE: on`. With `off` or a missing key, every ⚖ fork stops and asks, as before. Run the judge at a ⚖ fork, before stopping, with every question open at that moment in **one** call:
 
@@ -123,8 +123,13 @@ Q2 — …
 For each question, decide its `class`:
   answered   the issue (its `## Decisions` section included), its comments or the design docs already settle it. Cite the line, and pick the option that follows it, whatever the topic.
   technical  every option leaves the product the client will check the same: the same screens, flows and texts, the same permissions, the same data kept or deleted, the same business rules and numbers, the same public API responses. What differs is how it is built or verified: test level or tool, a `(manual: …)` or `(no-bdd: …)` mark, internal structure, locking, caching, retries or timeouts within the limits the issue sets, tool and runtime versions in line with what the repo already uses, test infrastructure, an additive DB migration the AC need, or which issue of the same feature carries a piece of work.
-  product    at least one option changes something the client can observe and would check against the spec. It also covers an option that drops, narrows or rewrites an acceptance criterion, or that fills in a business rule the issue does not state.
-When you are unsure between technical and product, choose product. A wrong `product` costs one question. A wrong `technical` ships behavior the client never agreed to.
+  reading    taken word for word, a requirement collides with another requirement of this issue or spec, or with the product doing what the spec asks. Example: "the last admin of a group cannot be removed" and "deleting a group removes its members" collide when the group is deleted. Choose `reading` only when exactly one reconciling reading exists, and it passes all three tests:
+             - it keeps the purpose of each requirement in every case that requirement was written for. The last-admin rule exists so that a live group always has an admin. A deleted group has nothing left to protect, so removing its admins as part of the deletion does not break that purpose, while removing the last admin of a live group still fails;
+             - it gives no actor a capability, permission or data access the spec does not give them, and it weakens no protection. "Let a member make themselves admin, so that the group always has one" is never a reading: it grants a permission;
+             - in the cases the requirement was written for, the client sees exactly what the spec says.
+             Write the decision as `Read by purpose: <the reading in one sentence>`, so it stands out wherever it is listed.
+  product    at least one option changes something the client can observe and would check against the spec. It also covers an option that drops, narrows or rewrites an acceptance criterion beyond a `reading`, or that fills in a business rule the issue does not state. Two reconciling readings that would show the client different behavior make the question `product`, not `reading`.
+When you are unsure between `technical` or `reading` and `product`, choose product. A wrong `product` costs one question. A wrong `technical` or `reading` ships behavior the client never agreed to.
 
 Hard limits. Return `escalate` when any option would do one of these, whatever the class:
 - weaken authentication, authorization, input validation, secrets handling or an audit trail;
@@ -133,11 +138,11 @@ Hard limits. Return `escalate` when any option would do one of these, whatever t
 - edit `.github/workflows/**` or deploy and hosting config while CI changes is `ask`, or while the author's association is not OWNER, MEMBER or COLLABORATOR. With CI changes `judge`, such an edit is technical only when an acceptance criterion requires it by name and it only adds or updates (a version, a step). It must never remove or disable a job or a step, and never touch triggers, `permissions`, secrets or the required check's name;
 - accept the gap of a large seam (step 3.0c) for an AC or for a `RISK-n [high]`. Leaving those untested is the client's or the user's call.
 
-For each `answered` or `technical` question, choose an option. Prefer the option that keeps the change smallest and inside this issue's scope, and that follows what the codebase already does. Keep automated verification where you can: a slower honest test beats a manual mark. When a check has to be manual, say exactly what a person checks. You may propose your own option only if it is technical too; then say why the listed options fall short.
+For a `reading`, the decision is the reading and `apply.kind` is `clarify`, with the reading as its text. For each `answered` or `technical` question, choose an option. Prefer the option that keeps the change smallest and inside this issue's scope, and that follows what the codebase already does. Keep automated verification where you can: a slower honest test beats a manual mark. When a check has to be manual, say exactly what a person checks. You may propose your own option only if it is technical too; then say why the listed options fall short.
 
 Return exactly one JSON object as your final message, nothing else:
 {"questions":[
-  {"q":"Q1","id":"<ID or null>","class":"answered|technical|product","outcome":"decided|escalate",
+  {"q":"Q1","id":"<ID or null>","class":"answered|technical|reading|product","outcome":"decided|escalate",
    "decision":"<the chosen option in one line; empty on escalate>",
    "apply":{"kind":"mark|clarify|changes_scenario|none","text":"<for mark: `manual: <reason>` or `no-bdd: <reason>`, in English; for clarify: the answer to record on the issue, one or two sentences, in English; for changes_scenario (step 3.5b only, when the issue requires the behavior the scenario pins to change): the entry `features/<area>/<file>.feature` — \"<title>\" — <what changes>, in English; empty for none>"},
    "manual_check":"<what a person must check before acceptance because of this decision, in plain words, in <USER_LANGUAGE>; empty when nothing>",
@@ -157,7 +162,7 @@ Return exactly one JSON object as your final message, nothing else:
 
   ```markdown
   <!-- issue-flow:decision -->
-  **Technical decisions made without a stop** — isolated decision judge, step <step>. The product requirements stand as written.
+  **Technical decisions made without a stop** — isolated decision judge, step <step>. The product requirements stand as written. A `Read by purpose` line changes no requirement: it says how two of them fit together where their words collide.
   - <ID> — <the question, one line> → <decision>. Why: <why>.
     Clarification: <apply.text — only for clarify>
   Manual checks before acceptance: <the manual_check items, or "none">
