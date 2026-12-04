@@ -91,8 +91,8 @@ Three properties hold the flow together:
   for: an ambiguous AC, a requirement that cannot get a test, a migration, a CI edit, a version. Each
   one is settled in the sign-off and written into the issue: a reworded AC, a `manual`/`no-bdd` mark,
   or a `## Decisions` section. The work run reads that section as already answered.
-- **Nothing waits on a human that does not have to.** Low-risk test edits are judged by a sub-agent
-  instead of a prompt. So are open spec questions: a decision judge settles the technical ones (how a
+- **Nothing waits on a human that does not have to.** A test edit the issue's requirements call for
+  is accepted by a sub-agent judge instead of a prompt; only an edit no requirement explains stops. So are open spec questions: a decision judge settles the technical ones (how a
   requirement is tested, internal design, versions) and records each decision for the user to read
   afterwards, so only questions that change what the client sees stop the run. The merge is handed to GitHub's auto-merge; and in `/batch-work`, an issue that
   does need a decision is parked as an open PR while the batch moves on. The batch waits on CI only right

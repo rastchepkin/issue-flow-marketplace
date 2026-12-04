@@ -79,10 +79,13 @@ test looks wrong, ask the user and change the spec on the issue. Never "fix" the
 ### Existing tests are gated
 
 Adding tests is free. **Editing or deleting an existing test** goes through the step-3.6 gate: a
-deny-list (deleted test file, a new `skip`/`xfail` on a green test, tests outside the modules the
-issue touches, anything under `TEST_PROTECTED_PATHS`) always reaches a human, and everything else is
-scored by an isolated judge sub-agent against the issue's AC, the test diff, and the source diff.
-`low` is auto-accepted; `medium`/`high` stops and asks. Either way the change is recorded in the PR
+deny-list (a new `skip`/`xfail` on a green test, a scenario changed outside the author's
+`test(spec):` commits, anything under `TEST_PROTECTED_PATHS`, a frozen spec test) always reaches a
+human. Everything else goes to an isolated judge sub-agent. It asks one question: do the issue's
+requirements (AC, `## Decisions`, `## Changes scenarios`) make this change necessary? A change the
+issue requires is accepted, even when it deletes a test of a feature the issue removes. A change no
+requirement explains is escalated. A test changed in another module, with no requirement reaching
+that module, is the typical case. Either way the change and its trace are recorded in the PR
 body's "Test changes" section and in the `/report` comment — nothing lands unrecorded.
 
 ### An issue is ready before it is worked

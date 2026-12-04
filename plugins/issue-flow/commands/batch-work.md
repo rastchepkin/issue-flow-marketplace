@@ -49,7 +49,7 @@ The list order is the priority order, and it sets the direction of every depende
 
 ## Modes
 
-- **default** — each issue is driven through `/issue-flow:work-on-issue`: branch → TDD → PR → green CI → merge → report. `-bypass` / `-ask` are forwarded verbatim to each sub-agent, changing its existing-test gate (see `/work-on-issue` Arguments). With no flag the gate runs its judge sub-agent, which auto-accepts low-risk test changes and escalates the rest.
+- **default** — each issue is driven through `/issue-flow:work-on-issue`: branch → TDD → PR → green CI → merge → report. `-bypass` / `-ask` are forwarded verbatim to each sub-agent, changing its existing-test gate (see `/work-on-issue` Arguments). With no flag the gate runs its judge sub-agent, which auto-accepts the test changes the issue's requirements call for and escalates those no requirement explains.
 - **`-no-merge` (overnight review mode)** — built for an unattended night run you review in the morning. Every issue stops at **PR open + green CI and is NOT merged**: no post-merge report, no deploy-verify, no auto-merge armed. So the batch never blocks waiting for you, `-no-merge` **implies `-bypass`**: existing-test changes are applied automatically and **recorded**. The morning log lists, per issue, the PR URL plus the plain-language test-change cards, so you do the test review and the merge yourself.
 - **`-chain`** — treat every issue in the list as dependent on the previous one. Nothing is parked; any escalation reaches you immediately. Use it when you know the tasks build on each other.
 - **`-independent`** — treat every issue as unrelated. Maximum throughput: nothing waits, everything that needs a decision parks. Use it when you know the tasks do not touch each other.

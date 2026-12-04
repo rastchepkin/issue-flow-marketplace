@@ -121,17 +121,18 @@
 - PROD_ACTION_LABEL: prod:action-required
 
 ## Test-change judge (/issue-flow:work-on-issue step 3.6)
-<!-- Editing or deleting an EXISTING test can silently remove coverage. With TEST_JUDGE: on, an
-     isolated read-only sub-agent judges each change against the issue's AC, the test diff and the
-     source diff, and returns low/medium/high; `low` is auto-accepted and recorded, medium/high stops
-     and asks. Set it to `off` to always require a human (equivalent to running with -ask). -->
+<!-- Tests guard against changes nobody asked for, not against the change the issue asks for. With
+     TEST_JUDGE: on, an isolated read-only sub-agent traces each edit or deletion of an EXISTING test
+     to the issue's requirements (AC, ## Decisions, ## Changes scenarios), using the test and source
+     diffs. A change the issue requires is auto-accepted and recorded with its trace; a change no
+     requirement explains (e.g. a test edited in a module the issue does not reach) stops and asks. Set it to `off` to always require a human (equivalent to running with -ask). -->
 - TEST_JUDGE: on
 - TEST_JUDGE_MODEL: opus     <!-- the judge replaces a human gate — do not cheap out here -->
 - TEST_PROTECTED_PATHS:      <!-- space-separated globs that ALWAYS escalate, judge or not, and that
                                   -bypass cannot relax. e.g. **/test_auth*.py **/test_permissions*.py
                                   **/test_billing*.py **/migrations/**. Blank = only the built-in
-                                  deny-list rules (deleted test file, new skip/xfail, tests outside
-                                  the modules the issue touches). -->
+                                  deny-list rules (new skip/xfail, a scenario changed outside the
+                                  author's test(spec) commits, a frozen spec test). -->
 
 ## Decision judge (/issue-flow:work-on-issue section "Decision judge", /issue-flow:batch-work Step A)
 <!-- The issue's product requirements are fixed: the client accepts the work against them. Questions whose every

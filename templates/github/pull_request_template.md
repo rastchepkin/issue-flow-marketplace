@@ -5,7 +5,7 @@ Closes #
 <!-- One of:
      - Only new tests added; existing tests not touched.
      - Existing tests modified/deleted — one line each:
-       `path/to/test::name` — deleted/rewritten/skipped. Judge: low|medium|high. Accepted: automatically / confirmed by user / `-bypass` / deny-list override. Reason: … -->
+       `path/to/test::name` — deleted/rewritten/skipped. Judge: accept|escalate (trace: the AC ID / Decisions line it follows from, or none). Accepted: automatically / confirmed by user / `-bypass` / deny-list override. Reason: … -->
 
 ## Traceability
 <!-- Only if the issue has a verification spec (AC-*/RISK-*/EDGE-*/INV-* IDs). One row per ID:
