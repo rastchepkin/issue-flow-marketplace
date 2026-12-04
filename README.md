@@ -75,7 +75,7 @@ flow. The two states that are not columns:
 | cancelled | issue closed as **not planned** (`state_reason`) — never deleted, auto-archived off the board | GitHub already stores it natively; a column would duplicate it and accumulate forever |
 | merged, not yet live | the open `DEV_BRANCH → PROD_BRANCH` release PR — it lists exactly those issues | that list maintains itself; a column needs a bespoke Action to stay in sync |
 
-Three properties hold the flow together:
+What holds the flow together:
 
 - **The issue is the contract.** Everything — the plan, the AC, the test-change verdicts, the final
   report — lives on the issue and its PR, never in a local plan file.
@@ -98,8 +98,27 @@ Three properties hold the flow together:
   requirement is tested, internal design, versions) and records each decision for the user to read
   afterwards, so only questions that change what the client sees stop the run. The merge is handed to GitHub's auto-merge; and in `/batch-work`, an issue that
   does need a decision is parked as an open PR while the batch moves on. The batch waits on CI only right
-  before an issue that needs the merge, can run unrelated issues in parallel worktrees (`BATCH_PARALLEL`),
-  and writes a JSONL run log with per-step timings to `.issue-flow/logs/`.
+  before an issue that needs the merge, and it can run unrelated issues in parallel worktrees (`BATCH_PARALLEL`).
+- **A batch asks its questions at the start, not at 3 a.m.** Before any issue is worked, `/batch-work`'s
+  spec phase (`BATCH_SPEC_PHASE`) writes the spec tests for every issue in the batch:
+  - One author reads each group of related issues together. It finds requirements that collide across
+    them and writes the shared test helpers once, through their own test-only PR.
+  - One isolated author per issue then writes that issue's tests, in parallel, to a pushed `spec/<N>` branch.
+  - Everything unclear goes to the decision judge, and what it cannot settle goes to the user in one
+    message while the user is still there.
+
+  When `/work-on-issue` reaches step 3.0, it cherry-picks those tests and checks again that they fail for
+  the right reason. It runs the author again only for requirements that changed since.
+- **You can see where the time went.** Every run writes a JSONL log to `.issue-flow/logs/` with per-step
+  timings. With the trace hook installed (`.issue-flow/trace-hook.mjs`, registered in `.claude/settings.json`),
+  Claude Code itself also logs every tool call and sub-agent, including calls inside sub-agents, with its
+  duration. It masks secrets and never logs tool output. `node .issue-flow/trace-report.mjs <trace or session dir> --batch <run log>`
+  turns this log into an agent tree and prints, for each agent:
+  - the time split: tools, model, waiting on sub-agents, and idle;
+  - the slowest calls;
+  - the commands repeated on unchanged code.
+
+  The batch wrap-up prints this command for you.
 
 ## Given/When/Then all the way down: the BDD regression
 
@@ -205,6 +224,12 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
    project's stack, installs the GitHub infra, and verifies the wiring.
 3. **To change the flow later**: edit a command in the marketplace repo, push, then run
    `/plugin marketplace update issue-flow-marketplace` in each project.
+   That updates the commands only. The files `APPLY.md` copied into the project stay at their old
+   version: the `templates/*.mjs` scripts, the GitHub templates, the `CLAUDE.md` snippet, the
+   `flow.config.md` keys and the settings rules. To update those, ask the agent to bring what issue-flow
+   installed up to date with the marketplace's `templates/` (per `APPLY.md`). It hands you the missing
+   `.claude/settings.json` rules and hooks to paste in by hand, because it never edits that file itself.
+   Then restart Claude Code, because hooks load only at startup.
    Run `node scripts/check-permissions.mjs` before pushing (CI runs it on every PR). It fails when a
    command calls a tool or shell command that `templates/settings.example.json` does not pre-approve, or
    one that a deny rule blocks. An unattended run would stall or fail on exactly those. It parses every
