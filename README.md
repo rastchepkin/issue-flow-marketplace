@@ -178,6 +178,8 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │   ├── CLAUDE.snippet.md                    → merge into the project's CLAUDE.md
 │   ├── bdd/                                 → BDD_DIR: playwright.bdd.config.ts, bdd-trace.mjs, features/{CONVENTIONS.md,steps/fixtures.ts}
 │   ├── spec-trace.mjs                       → .issue-flow/spec-trace.mjs: the step-3.9 traceability gate
+│   ├── trace-hook.mjs                       → .issue-flow/trace-hook.mjs: hook that logs every tool call and sub-agent
+│   ├── trace-report.mjs                     → .issue-flow/trace-report.mjs: timeline, time split, slowest and repeated calls
 │   ├── speckit/spec-template.md             → .specify/templates/overrides/ (only if the project uses Spec Kit)
 │   ├── github/                              → copy into the project's .github/ (issue + PR templates, ci.example.yml)
 │   ├── github.mcp.json                      → merge the github server into the project's .mcp.json

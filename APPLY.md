@@ -125,6 +125,12 @@ Copy from `templates/` into the repo (merge where a file exists):
 4. **CLAUDE.md** → merge `CLAUDE.snippet.md`'s sections into the repo's `CLAUDE.md` (create if absent).
    The snippet points at `.claude/flow.config.md` for the moving parts, so little to substitute.
 5. **`.issue-flow/`** — the flow's own working directory in the repo:
+   - copy `templates/trace-hook.mjs` and `templates/trace-report.mjs` → `.issue-flow/` and commit them. The `hooks`
+     block of `settings.example.json` runs the first after every tool call (sub-agents included) and writes
+     `.issue-flow/logs/trace-<session>.jsonl`; the second reads that file (or, best effort, an old session's
+     transcript directory under `~/.claude/projects/`) and prints the agent tree, the time split, the slowest
+     calls and the commands repeated on unchanged code: `node .issue-flow/trace-report.mjs <file> [--batch <batch log>]`.
+     Copy the `hooks` block into `.claude/settings.json` by hand, like the permissions;
    - copy `templates/spec-trace.mjs` → `.issue-flow/spec-trace.mjs` and commit it. `/work-on-issue` step 3.9
      runs it (`Bash(node .issue-flow/spec-trace.mjs:*)` in the settings). If you adapt the test pathspecs of
      step 3.6 to this project, edit the `TESTS` array at the top of the script the same way;
