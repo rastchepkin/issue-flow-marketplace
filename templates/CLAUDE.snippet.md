@@ -75,6 +75,10 @@ a behavior-preserving `refactor:`, and only then come the spec tests. A large se
 proposed as a separate preparatory issue. Step 3.9 checks with plain
 grep that every ID has a test, and the resulting matrix goes into the PR and the `/report`. If a spec
 test looks wrong, ask the user and change the spec on the issue. Never "fix" the test.
+In `/batch-work` the authors run up front, before the first task (Step A2, `BATCH_SPEC_PHASE`):
+related issues are read together, requirements that collide across them and shared test helpers are
+handled once, the questions reach the user before the night, and each work run takes its finished
+tests from a `spec/<N>` branch at step 3.0.
 
 ### Existing tests are gated
 

@@ -69,6 +69,10 @@
      fixed ports in TEST_CMD / E2E. Give each run what it needs through WORKTREE_SETUP_CMD; {slot} is 1..BATCH_PARALLEL.
      Allow that command in .claude/settings.json, or every task stops on a permission prompt.
      Each batch writes a run log for later analysis to .issue-flow/logs/batch-<stamp>.jsonl (gitignored). -->
+- BATCH_SPEC_PHASE: on       <!-- on | off. on (also when missing): before the first task, the batch writes every issue's spec
+                                  tests up front (Step A2): related issues are read together, collisions between them and
+                                  shared test helpers are found once, and the author's questions reach you before you leave.
+                                  The tests wait on spec/<N> branches; each work run picks them up at step 3.0. -->
 - BATCH_PARALLEL: 1          <!-- 1 = one issue at a time in the main tree (default); 2–3 is a sensible maximum (tokens, rate limits, CPU) -->
 - WORKTREE_SETUP_CMD: none   <!-- run in each fresh worktree before work starts; required for BATCH_PARALLEL > 1, e.g.
                                   `cp /abs/path/to/repo/.env .env && echo "TEST_DB_SUFFIX=_s{slot}" >> .env && npm ci && uv sync`

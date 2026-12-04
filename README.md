@@ -237,7 +237,8 @@ Sub-agents get their model from the spawn, not the command frontmatter, so those
 
 | Sub-agent | Spawned by | Model | Why |
 |---|---|---|---|
-| spec-test author | `work-on-issue` 3.0, 3.8, 3.9 | opus (`SPEC_AUTHOR_MODEL`) | its tests define "done" and the implementer cannot change them |
+| spec-test author | `work-on-issue` 3.0, 3.8, 3.9; `batch-work` Step A2 | opus (`SPEC_AUTHOR_MODEL`) | its tests define "done" and the implementer cannot change them |
+| test foundation author | `batch-work` Step A2 (spec phase) | opus (`SPEC_AUTHOR_MODEL`) | reads related issues together: finds requirements that collide across them and writes the shared test helpers once |
 | test-change judge | `work-on-issue` 3.6 | opus (`TEST_JUDGE_MODEL`) | it replaces a human approval gate — the one place not to cheap out |
 | decision judge | `work-on-issue` ⚖ forks, `batch-work` Step A | opus (`DECISION_JUDGE_MODEL`) | it decides which open questions are product (they go to the user) and settles the technical ones; a wrong call ships behavior nobody agreed to |
 | security review | `work-on-issue` 5.6 | opus | hard gate before merge; a miss ships a vulnerability |

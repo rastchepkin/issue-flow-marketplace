@@ -51,6 +51,7 @@ These become `.claude/flow.config.md`. Ask them together, with best-guess defaul
 | `DECISION_JUDGE` / `DECISION_JUDGE_MODEL` / `CI_CHANGES` | an isolated judge settles technical spec questions without a stop and records them; product questions still reach the user. `CI_CHANGES: judge` lets an issue's AC-required CI edit through, within limits | `on` / `opus` / `judge` while `ISSUE_AUTHOR_GATE` is `on`, else `ask` |
 | `SPEC_TESTS` / `SPEC_AUTHOR_MODEL` / `SPEC_MUTATION` | spec-driven tests: an isolated author writes frozen, traceable tests from the issue's spec; mutation survivors go back to that author | `on` (issues without a spec get one auto-drafted; `confirm` to approve drafts, `existing` to skip them) / `opus` / `on` (mutation self-skips while `MUTATION_*` tools are `none`) |
 | `BATCH_PARALLEL` / `WORKTREE_SETUP_CMD` | how many `/batch-work` issues run at once, each in its own worktree, and the command that prepares a fresh worktree (`{slot}` = 1..N) | `1` / `none`; above 1 only with a setup command that gives each slot its own ports and DB |
+| `BATCH_SPEC_PHASE` | `/batch-work` writes every issue's spec tests up front (Step A2), so related issues are read together and the author's questions come before the night | `on` |
 | `SPEC_MUTATION_BATCH` | `/batch-work` override of `SPEC_MUTATION` per task (`on` / `risk` / `off`) | `risk` |
 | `BACKLOG_LABEL` | label marking "needed, but not now" | `status:backlog` |
 | `PROD_ACTION_LABEL` | label marking "needs a manual prod step"; blank disables the release gate | `prod:action-required` |
