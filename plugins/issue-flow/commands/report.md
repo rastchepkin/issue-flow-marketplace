@@ -54,7 +54,12 @@ If `git status` shows uncommitted changes — that is a signal something is off 
 
 ### 2. Gather facts about tests
 
-**Reuse the work run's results when the code is the same.** When `/issue-flow:work-on-issue` hands over `<GATE_RESULTS>` (its step 8, in the same run), compare their tree with the tree of every merge commit from step 1: `git rev-parse <merge_commit_sha>^{tree}`, as its own call. If there is one merge commit, its tree equals the recorded tree, and `CI_CHECK_NAME` was green on the PR head, the merged code is byte-for-byte the code those gates passed on. Use the recorded results and do not run the gates again. Write each Tests line with `(ran before merge on the identical tree <first 7 chars>)`. In every other case run the gates below: a standalone `/report`, a resumed run that has no record, several merge commits, or a different tree (`DEV_BRANCH` moved and the squash merge mixed its changes in).
+**Reuse the work run's results when the code is the same.** `/issue-flow:work-on-issue` may hand over `<GATE_RESULTS>` (its step 8, in the same run). Read the tree of every merge commit from step 1: `git rev-parse <merge_commit_sha>^{tree}`, as its own call. Two cases skip the local run. Both need exactly one merge commit and `CI_CHECK_NAME` green on the PR head:
+
+- **The record is fresh:** its tree equals the merge commit's tree. The merged code is byte-for-byte the code those gates passed on. Use the recorded results, and write each Tests line with `(ran before merge on the identical tree <first 7 chars>)`.
+- **The record is stale or missing, but the PR head's tree equals the merge commit's tree** (`git rev-parse <head sha>^{tree}`, as its own call). This is the common case: the 3.8 and 3.9 `test(spec):` commits land after the last full local run, and a batch run's armed PR gets its report in a later, resumed run that has no record. CI ran on exactly the merged code, so write `- CI <CI_CHECK_NAME>: ✅ on the identical tree <first 7 chars>` as the Tests section, plus the recorded counts with the tree they ran on, if a record exists. Run only the gates CI does not cover: read the CI workflow that defines `CI_CHECK_NAME`, and a configured gate whose command (or its tool) does not appear there still runs here.
+
+In every other case run the gates below: a standalone `/report` on code CI never saw, several merge commits, or a tree that differs (`DEV_BRANCH` moved and the squash merge mixed its changes in).
 
 Otherwise, run each configured gate, as configured (a `none` gate is skipped quietly, an absent one is a ⚠ line; run the `FE_*` gates only when the PR touched `FE_PATHS`, or on every PR with a ⚠ line when `FE_PATHS` is absent):
 
