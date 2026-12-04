@@ -69,7 +69,18 @@ function gitGrep(pattern, pathspecs) {
   }
 }
 
-const defs = body.split(/\r?\n/).map((l) => [l, DEF.exec(l)?.[1]]).filter(([, id]) => id);
+// Sections that only refer to IDs never declare one, even on a line that starts with an ID: `## Decisions`
+// (answers settled at planning), `## Changes scenarios` and `## Affected existing tests`.
+const REFERENCE_ONLY = /^##[ \t]+(Decisions|Changes scenarios|Affected existing tests)\b/i;
+let inReferenceSection = false;
+const defs = body
+  .split(/\r?\n/)
+  .filter((l) => {
+    if (/^##[ \t]/.test(l)) inReferenceSection = REFERENCE_ONLY.test(l);
+    return !inReferenceSection;
+  })
+  .map((l) => [l, DEF.exec(l)?.[1]])
+  .filter(([, id]) => id);
 const declared = uniq(defs.filter(([l]) => !l.includes('(manual:')).map(([, id]) => id));
 const acs = uniq(defs.filter(([l]) => !/\((manual|no-bdd):/.test(l)).map(([, id]) => id).filter((id) => id.startsWith('AC-')));
 

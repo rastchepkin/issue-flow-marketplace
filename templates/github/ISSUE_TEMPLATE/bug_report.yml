@@ -68,3 +68,12 @@ body:
         Delete if none.
     validations:
       required: false
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: >-
+        Only if another issue must be merged first: one line per issue, `Blocked by #<M>`. The work run
+        refuses to start while #<M> is open. Delete if none.
+    validations:
+      required: false

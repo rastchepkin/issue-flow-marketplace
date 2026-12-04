@@ -5,7 +5,16 @@ Closes #
 <!-- One of:
      - Only new tests added; existing tests not touched.
      - Existing tests modified/deleted — one line each:
-       `path/to/test::name` — deleted/rewritten/skipped. Judge: accept|escalate (trace: the AC ID / Decisions line it follows from, or none). Accepted: automatically / confirmed by user / `-bypass` / deny-list override. Reason: … -->
+       `path/to/test::name` — deleted/rewritten/skipped. Judge: accept|escalate (trace: the AC ID / Decisions line / Changes scenarios or Affected existing tests entry it follows from, or none; lost: what is no longer checked, or none). Accepted: automatically / confirmed by user / `-bypass`. Reason: … -->
+
+## Decisions made without a stop
+<!-- Only if the isolated decision judge settled technical questions (the issue's `issue-flow:decision`
+     comments). One line each: `<ID> (step <step>) — <question> → <decision>. <why>`, then
+     "Manual checks before acceptance: …". The product requirements were not changed. Delete otherwise. -->
+
+## Not configured
+<!-- Only if a gate of .claude/flow.config.md is missing or `none`: one ⚠ line per gate that did not run
+     (e.g. `⚠ no test gate (TEST_CMD: none)`). Delete otherwise. -->
 
 ## Traceability
 <!-- Only if the issue has a verification spec (AC-*/RISK-*/EDGE-*/INV-* IDs). One row per ID:

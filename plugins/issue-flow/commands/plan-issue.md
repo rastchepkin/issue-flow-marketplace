@@ -188,7 +188,7 @@ If needed — `mcp__github__pull_request_read` on the 1–2 most relevant to see
 - If the task **overlaps with an open PR** → mention the PR in "Proposed solution" and explicitly draw the boundary (what is done here vs there).
 - **Formulate AC with awareness of what is closed** — do not duplicate criteria that `/report` already confirmed as done.
 - If context shows that **suitable utilities/layers already exist** — fix in "Proposed solution" "reuse `<module>`", so `/work-on-issue` does not produce duplicates.
-- If the task **changes a contract or removes behavior** (meaning `/work-on-issue` may need to edit/delete existing tests) — add an "Affected existing tests (preliminary)" section listing: which test and why it is expected to change. This gives `/work-on-issue` step 3.6 material for confirmation and makes review easier.
+- If the task **changes a contract or removes behavior** (meaning `/work-on-issue` may need to edit/delete existing tests) — add an "Affected existing tests (preliminary)" section listing: which test and why it is expected to change. The step-3.6 test judge counts each entry as a requirement: a listed test changed for the listed reason is accepted without a stop, so list every test the change is expected to delete or rewrite, and the reason. It also makes review easier.
 
 - **Write a verification spec** (unless `SPEC_TESTS` is `off`, or the task is docs / config / a pure refactor with no behavior change). `/work-on-issue` step 3.0 gives this spec to an **isolated test-author sub-agent**, which writes the tests *before* the code. The implementer may not change those tests, and step 3.9 checks that every ID has one. So the spec is the ceiling on test quality: an item missing here will not be tested by anyone. Rules:
   - **Number the AC and write every one as Given / When / Then**: `- [ ] AC-1: Given <state>, when <action>, then <observable outcome>`. This is not optional, and it applies with BDD on or off. Each one must be observable from outside (an output, a state, an error, a response), not "code is clean". One AC is one behavior, so one When. Two actions make two ACs. The Then names exact values where there are any ("shows 3 photos in upload order", not "shows the photos").
@@ -240,7 +240,7 @@ Settled before work. The work run treats each line as answered and does not stop
 - Scope: additive DB migration — <table, columns>. Approved by the user at sign-off.
 - Scope: CI workflow edit — <file: what changes>. Approved by the user at sign-off.
 - Versions: <tool / runtime / package at version, in line with what the repo pins>. Decision judge, unattended planning.
-- AC-3: verified through <test level / tool>, because <…>. Approved by the user at sign-off.
+- Verification of AC-3: through <test level / tool>, because <…>. Approved by the user at sign-off.
 
 ## Implementation plan (draft)
 <optional: 3–6 plan bullets — memory for the next session. No open choices: every "X or Y" is settled under ## Decisions.>
@@ -249,6 +249,10 @@ Settled before work. The work run treats each line as answered and does not stop
 <optional, if the task changes a contract / removes behavior>
 - `path/to/test_file.py::test_name` — expected to delete/rewrite. Reason: <…>
 - …
+
+## Dependencies
+<only when another issue must merge first, e.g. the preparatory "make <area> testable" issue from step 4.5; omit otherwise>
+Blocked by #<M> — <why>
 
 ## Prod checklist
 <optional, only if a manual step outside the code is already known>
@@ -286,6 +290,9 @@ After deploy:
 
 ## Decisions
 <same as for a feature; omit when step 4.5 found nothing>
+
+## Dependencies
+<same as for a feature; omit when none>
 ```
 
 Title — short, to the point, English, prefixed with `[feat]` or `[bug]`.
@@ -315,7 +322,7 @@ Read the drafted body and the code it touches: the files from "Proposed solution
 - an ambiguous ID → rewrite it so it has one reading (the number, the actor, the case);
 - a test-level decision → the `(no-bdd: …)` / `(manual: …)` mark at the end of the ID's line;
 - a missing case that is in scope → a new ID; out of scope → one line in "Proposed solution" saying so;
-- everything else (scope approvals, versions, test approach, a pick between two approaches) → one line under `## Decisions`, saying who settled it: `Approved by the user at sign-off` or `Decision judge, unattended planning`.
+- everything else (scope approvals, versions, test approach, a pick between two approaches) → one line under `## Decisions`, saying who settled it: `Approved by the user at sign-off` or `Decision judge, unattended planning`. Start each line with its topic, never with an ID (`- Verification of AC-3: …`, not `- AC-3: …`): a list item that starts with an ID is that ID's definition line, and the step-3.9 traceability gate reads it as one.
 
 **Hard limits are never pre-settled.** These are: weakening authentication, authorization, validation, secrets handling or an audit trail; deleting or rewriting existing user data, or a destructive migration; removing or renaming a public API; a CI or deploy-config edit while `CI_CHANGES` is `ask`. If the issue really needs one, keep it as a requirement, but not under `## Decisions`. Say in the sign-off's **Ран всё равно остановится на** line (under `-auto`, in the final message) that the run will stop there for a person. A CI edit under `CI_CHANGES: judge` may be settled here; the work run still checks the issue author and the diff before the push.
 

@@ -75,7 +75,10 @@ If anything is red — **do not post the report**. Notify the user and stop. (In
 
 ```
 mcp__github__issue_read(method=get, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
+mcp__github__issue_read(method=get_comments, owner=<OWNER>, repo=<REPO>, issue_number=$ARGUMENTS)
 ```
+
+The comments hold the `<!-- issue-flow:decision -->` records that the "Decisions without a stop" line below needs.
 
 Map the changes to the **Acceptance criteria**: which are closed, which are not.
 
@@ -108,10 +111,10 @@ Structure (English, 5 sections):
 - Traceability: <"no verification spec on this issue" OR copy the matrix, the mutation line and the spec gaps from the PR body's "Traceability" section verbatim. It is the durable record that each requirement, risk, edge case and invariant has a test the implementer did not write>
   Spec gaps listed there also go under **Remaining** below: each one is either code nobody asked for or a missing requirement, and the user decides which.
 - BDD: <"BDD off" OR, copied from the PR body's "BDD evidence" section: the local run id and its result, the Requirement → scenario → result rows for this issue, and the changed scenarios. Do not re-run the suite here. End with: "Full-regression evidence with screenshots is published at the next `/push-to-prod`.">
-- Existing-test changes: <"none" OR list — `path/to/test_file.py::test_name` — deleted/rewritten/skipped. Judge: accept|escalate (<requirement>; trace: <the AC ID / `## Decisions` line / `## Changes scenarios` entry it follows from, or "none">). Accepted: automatically / confirmed by user / `-bypass` / deny-list override. Reason: <…>>
+- Existing-test changes: <"none" OR list — `path/to/test_file.py::test_name` — deleted/rewritten/skipped. Judge: accept|escalate (<requirement>; trace: <the AC ID / `## Decisions` line / `## Changes scenarios` or `## Affected existing tests` entry it follows from, or "none">). Accepted: automatically / confirmed by user / `-bypass`. Reason: <…>>
 
   This line is the durable record of the step-3.6 gate. Auto-accepted changes are exactly the ones no human looked at, so they must be **more** visible here, not less — read them off the PR body's "Test changes" section, which `/work-on-issue` step 5 fills in.
-- Decisions without a stop: <"none" OR copy the PR body's "Decisions made without a stop" list verbatim: `<ID> (step <step>) — <question> → <decision>`. If the PR body has no such section, read the issue's `<!-- issue-flow:decision -->` comments instead.>
+- Decisions without a stop: <"none" OR copy the PR body's "Decisions made without a stop" list verbatim: `<ID> (step <step>) — <question> → <decision>`. Then add any decision from the issue's `<!-- issue-flow:decision -->` comments (step 3) that the PR body does not list. If the PR body has no such section, use the comments alone.>
 
   Like auto-accepted test changes, these are decisions no person made, so the report shows each one.
 

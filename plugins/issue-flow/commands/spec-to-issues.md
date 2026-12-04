@@ -75,7 +75,7 @@ Check, and list what you find for the sign-off:
 
 A finding here is a fork in the default mode (ask). Under `-auto`, only an uncovered FR, a constitution violation, or a readiness finding that only a person can answer stops (a product question, or a technical one the decision judge escalated, or every technical one with the judge off); the rest is reported in the final message.
 
-**Where readiness answers go.** A product answer changes the spec: write it into `spec.md` (reword the AC so it has one reading, add an ID, or add a line to Assumptions), and list the change for the sign-off like the step-3 edits. A test-level decision is a `(manual: …)` / `(no-bdd: …)` mark on the ID in `spec.md`, carried into the issue verbatim. Everything else (scope approvals, versions, test approach, a pick between approaches) is one line in the story issue's `## Decisions` section, saying who settled it. Under `-auto`, technical findings go to the decision judge first, exactly as `/issue-flow:plan-issue` step 4.5 says. Hard limits are never pre-settled (same step).
+**Where readiness answers go.** A product answer changes the spec: write it into `spec.md` (reword the AC so it has one reading, add an ID, or add a line to Assumptions), and list the change for the sign-off like the step-3 edits. A test-level decision is a `(manual: …)` / `(no-bdd: …)` mark on the ID in `spec.md`, carried into the issue verbatim. Everything else (scope approvals, versions, test approach, a pick between approaches) is one line in the story issue's `## Decisions` section, saying who settled it. A line starts with its topic, never with an ID: a list item that starts with an ID is that ID's definition line for the step-3.9 traceability gate. Under `-auto`, technical findings go to the decision judge first, exactly as `/issue-flow:plan-issue` step 4.5 says. Hard limits are never pre-settled (same step).
 
 ### 5. Draft the issues
 
@@ -143,7 +143,7 @@ Interface (what tests may rely on)
 <from the step-4 readiness check, for this story only; omit when it found nothing>
 Settled before work. The work run treats each line as answered and does not stop on it.
 - Scope: additive DB migration — <table, columns>. Approved by the user at sign-off.
-- <topic or ID>: <decision>. <Approved by the user at sign-off | Decision judge, unattended planning>.
+- <topic, never a bare ID: "Verification of AC-3", not "AC-3">: <decision>. <Approved by the user at sign-off | Decision judge, unattended planning>.
 
 ## Implementation plan (draft)
 <3–6 bullets from plan.md relevant to this story. The story that carries the shared foundation (schema, base models, config) lists it here. No open choices: every "X or Y" is settled under ## Decisions.>

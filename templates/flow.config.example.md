@@ -131,8 +131,9 @@
 - TEST_PROTECTED_PATHS:      <!-- space-separated globs that ALWAYS escalate, judge or not, and that
                                   -bypass cannot relax. e.g. **/test_auth*.py **/test_permissions*.py
                                   **/test_billing*.py **/migrations/**. Blank = only the built-in
-                                  deny-list rules (new skip/xfail, a scenario changed outside the
-                                  author's test(spec) commits, a frozen spec test). -->
+                                  deny-list rules (new skip/xfail/.only, a scenario changed outside
+                                  the author's test(spec) commits or not listed in the issue's
+                                  ## Changes scenarios, a frozen spec test). -->
 
 ## Decision judge (/issue-flow:work-on-issue section "Decision judge", /issue-flow:batch-work Step A)
 <!-- The issue's product requirements are fixed: the client accepts the work against them. Questions whose every
@@ -151,7 +152,10 @@
                                    OWNER/MEMBER/COLLABORATOR, an AC names the change, the decision judge clears it,
                                    and the diff only adds or updates (no removed/disabled jobs or steps, no change to
                                    triggers, permissions, secrets or the required check, new actions SHA-pinned).
-                                   Keep `ask` on a repo where ISSUE_AUTHOR_GATE is off. -->
+                                   Keep `ask` on a repo where ISSUE_AUTHOR_GATE is off.
+                                   The file write still meets the `ask` rule for .github/workflows/** in
+                                   .claude/settings.json, so an unattended batch stops on it; move that rule
+                                   to `allow` by hand if CI edits should go through without a person. -->
 
 ## Spec-driven tests (/issue-flow:plan-issue step 4, /issue-flow:work-on-issue steps 3.0, 3.8, 3.9)
 <!-- When one agent writes both the code and its tests, the tests tend to confirm the code rather

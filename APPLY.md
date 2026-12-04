@@ -46,9 +46,12 @@ These become `.claude/flow.config.md`. Ask them together, with best-guess defaul
 | `CI_CHECK_NAME` | the PR check the flow waits on before merge | the check name in the repo's CI workflow (often `CI`) |
 | `CODE_REVIEW_SKILL` / `SECURITY_REVIEW` | review steps in work-on-issue, or `none` | `code-review:code-review` / `/security-review` if those skills exist, else `none` |
 | `AUTO_MERGE` | hand the merge to GitHub so the flow survives a dead session | **`false`** until Phase 6.5 is done; then `true` |
+| `TEST_JUDGE` / `TEST_JUDGE_MODEL` | the step-3.6 judge accepts an existing-test edit the issue's requirements call for and escalates the rest; `off` = every such edit asks | `on` / `opus` |
 | `TEST_PROTECTED_PATHS` | test globs that always need a human, judge or not | ask: auth / permissions / billing / migrations tests, if any |
 | `DECISION_JUDGE` / `DECISION_JUDGE_MODEL` / `CI_CHANGES` | an isolated judge settles technical spec questions without a stop and records them; product questions still reach the user. `CI_CHANGES: judge` lets an issue's AC-required CI edit through, within limits | `on` / `opus` / `judge` while `ISSUE_AUTHOR_GATE` is `on`, else `ask` |
 | `SPEC_TESTS` / `SPEC_AUTHOR_MODEL` / `SPEC_MUTATION` | spec-driven tests: an isolated author writes frozen, traceable tests from the issue's spec; mutation survivors go back to that author | `on` (issues without a spec get one auto-drafted; `confirm` to approve drafts, `existing` to skip them) / `opus` / `on` (mutation self-skips while `MUTATION_*` tools are `none`) |
+| `BATCH_PARALLEL` / `WORKTREE_SETUP_CMD` | how many `/batch-work` issues run at once, each in its own worktree, and the command that prepares a fresh worktree (`{slot}` = 1..N) | `1` / `none`; above 1 only with a setup command that gives each slot its own ports and DB |
+| `SPEC_MUTATION_BATCH` | `/batch-work` override of `SPEC_MUTATION` per task (`on` / `risk` / `off`) | `risk` |
 | `BACKLOG_LABEL` | label marking "needed, but not now" | `status:backlog` |
 | `PROD_ACTION_LABEL` | label marking "needs a manual prod step"; blank disables the release gate | `prod:action-required` |
 | `ISSUE_AUTHOR_GATE` | `/work-on-issue` and `/batch-work` refuse to start autonomous work on an issue whose author is not `OWNER` / `MEMBER` / `COLLABORATOR` until the user says so | **`on`**, always on a public repo (anyone can open an issue there). `off` only on a private repo where every issue author already has write access |
@@ -131,7 +134,8 @@ Copy from `templates/` into the repo (merge where a file exists):
      .issue-flow/logs/
      ```
      `logs/` holds `/batch-work`'s run logs (JSONL, one per batch, for timing analysis). `scratch/` holds the issue body step 3.9 reads. `worktrees/` holds the clean `DEV_BRANCH` worktrees the
-     BDD steps create (`/work-on-issue` 3.5b, `/push-to-prod` 3.5 `local`). Both stay inside the project, so
+     BDD steps create (`/work-on-issue` 3.5b, `/push-to-prod` 3.5 `local`), and `/batch-work`'s slot worktrees
+     (`batch-s<k>`, when the harness cannot make a worktree itself). They stay inside the project, so
      working there needs no extra permission and no `permissions.additionalDirectories` entry. If the
      project's test runner scans dot-directories (Jest, Vitest), exclude `.issue-flow/` from it, so a
      worktree that exists during a BDD run is never collected as tests.
