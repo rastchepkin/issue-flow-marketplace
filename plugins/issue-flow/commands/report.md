@@ -54,7 +54,9 @@ If `git status` shows uncommitted changes — that is a signal something is off 
 
 ### 2. Gather facts about tests
 
-Run each configured gate, as configured (a `none` gate is skipped quietly, an absent one is a ⚠ line; run the `FE_*` gates only when the PR touched `FE_PATHS`, or on every PR with a ⚠ line when `FE_PATHS` is absent):
+**Reuse the work run's results when the code is the same.** When `/issue-flow:work-on-issue` hands over `<GATE_RESULTS>` (its step 8, in the same run), compare their tree with the tree of every merge commit from step 1: `git rev-parse <merge_commit_sha>^{tree}`, as its own call. If there is one merge commit, its tree equals the recorded tree, and `CI_CHECK_NAME` was green on the PR head, the merged code is byte-for-byte the code those gates passed on. Use the recorded results and do not run the gates again. Write each Tests line with `(ran before merge on the identical tree <first 7 chars>)`. In every other case run the gates below: a standalone `/report`, a resumed run that has no record, several merge commits, or a different tree (`DEV_BRANCH` moved and the squash merge mixed its changes in).
+
+Otherwise, run each configured gate, as configured (a `none` gate is skipped quietly, an absent one is a ⚠ line; run the `FE_*` gates only when the PR touched `FE_PATHS`, or on every PR with a ⚠ line when `FE_PATHS` is absent):
 
 ```bash
 <TEST_CMD>

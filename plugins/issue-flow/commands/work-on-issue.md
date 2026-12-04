@@ -448,14 +448,15 @@ Rules:
 3. Assert the specific outcome: exact values, error types, state after the call. A test that only checks "no exception", "is not None" or "called once" is not acceptable unless that IS the requirement.
 4. Test through the interface the issue names (its `Interface` list, or the modules in "Proposed solution"). Follow the existing test layout, fixtures and naming. Put spec tests in their own new test files (e.g. `test_<feature>_spec.*`), never in existing test files.
    Substitute only TRUE external boundaries (network, third-party APIs, clock, randomness, filesystem outside the project), and only through mechanisms the project already has (existing fixtures, test settings, libraries already in its dependencies). Never patch internals of the code under test: its private functions, the names it imports, or its ORM/DB calls. Your tests are frozen. A test that breaks when the implementation is restructured without changing behavior would block every correct implementation, so it is not a spec test.
-5. Do not write or edit any non-test file. Do not create stubs of the code under test. If an ID cannot be tested without that, do not force it. Follow rule 9.
+5. Do not write or edit any non-test file. Do not create stubs of the code under test. If an ID cannot be tested without that, do not force it. Follow rule 10.
 6. Run the new tests. Each one must FAIL for the right reason:
    - acceptable: the assertion fails, or the symbol is missing BECAUSE the issue declares it as new;
    - not acceptable: syntax errors, broken fixtures, wrong import paths for code that already exists, a typo'd existing API. Fix those.
    A test that already PASSES means the behavior already exists or the test is vacuous. Decide which. If vacuous, rewrite it. If the behavior exists (common for RISK/INV that the old code already guards), keep it as a regression guard and list it under `already_green`.
 7. If an ID is too vague to test, do not invent a meaning. List it under `unclear` with the question that would resolve it.
-8. Commit only your test files (with BDD on, that includes the .feature files and step definitions), with the subject `test(spec): #<N> <short summary>`. Do not push.
-9. UNTESTABLE. Existing code sometimes gives a test nothing to hold on to: `now()` called inline, a hard-coded HTTP client, a global singleton, logic buried in a handler with DB and network calls, work done at import time. For such an ID:
+8. Before you commit, run the static checks as configured: `<TYPECHECK_CMD>` and `<LINT_CMD>`, plus `<FE_TYPECHECK_CMD>` and `<FE_LINT_CMD>` when your files are under `<FE_PATHS>` (skip any that is `none` or not set). Read only the errors in your own files. Fix every one, except errors that exist only because a symbol the issue declares as new is missing (an import of it, an attribute of it). List those under `static_new_symbol`. The implementer may not edit your files, so a type or lint error you leave stops the run later and costs another round with you.
+9. Commit only your test files (with BDD on, that includes the .feature files and step definitions), with the subject `test(spec): #<N> <short summary>`. Do not push.
+10. UNTESTABLE. Existing code sometimes gives a test nothing to hold on to: `now()` called inline, a hard-coded HTTP client, a global singleton, logic buried in a handler with DB and network calls, work done at import time. For such an ID:
    a. First try a HIGHER level: drive the public entry point (HTTP endpoint, CLI, page, public service function) with the project's existing integration/e2e fixtures. A slower honest test beats a fast fake one. If that works, write it there and the ID is covered.
    b. Only if no level works, list the ID under `untestable` and write no test for it:
       - blocker: what prevents control or observation, with file:line;
@@ -472,14 +473,15 @@ Return exactly one JSON object as your final message, nothing else:
  "untestable":[{"id":"EDGE-1","blocker":"<file:line — what>","seam":"<minimal change + exact signature>","size":"small|large","higher_level":"<why not>"}],
  "scenarios":[{"id":"AC-1","feature":"features/<area>/<file>.feature","scenario":"<title>"}],
  "changed_scenarios":[{"feature":"…","scenario":"…","was":"<old behavior, plain words>","now":"<new behavior>"}],
- "testids":[{"testid":"<name>","element":"<what it marks, where>"}]}
+ "testids":[{"testid":"<name>","element":"<what it marks, where>"}],
+ "static_new_symbol":[{"file":"<path>","error":"<the checker's message, one line>","symbol":"<the new symbol it needs>"}]}
 ```
 (`scenarios`, `changed_scenarios` and `testids` only with BDD on.)
 
 **Act on the result.**
 
 - `unclear` is non-empty → that is an AC-ambiguity fork (Mode, ⚖). Send the questions to the decision judge first. Each question it decides is answered by its mark or its record comment. For the questions it escalates, stop and ask the user, one either/or question per ID, with your recommendation, and update the issue body with the answer. Then re-run the author for those IDs only.
-- Otherwise check it yourself: the commit exists and touches only test files, and `TEST_CMD` on those files fails, and only in the tests it listed as red. With BDD on, also run the red check above and confirm that the new and changed scenarios fail, and only those. Save the commit as `<SPEC_SHA>` and the file list as `<SPEC_FILES>`. From here on these files are **frozen** (steps 3 and 3.6). With BDD on, that includes the `.feature` files and step definitions the author touched.
+- Otherwise check it yourself: the commit exists and touches only test files, and `TEST_CMD` on those files fails, and only in the tests it listed as red. Run `TYPECHECK_CMD` and `LINT_CMD` (and the `FE_*` ones for files under `FE_PATHS`) once: every error in `<SPEC_FILES>` must be one the author listed under `static_new_symbol`. Any other error → re-run the author for those files now, with the errors, before step 3. Found later, it costs a stopped implementation. With BDD on, also run the red check above and confirm that the new and changed scenarios fail, and only those. Save the commit as `<SPEC_SHA>` and the file list as `<SPEC_FILES>`. From here on these files are **frozen** (steps 3 and 3.6). With BDD on, that includes the `.feature` files and step definitions the author touched.
 - `testids` is non-empty → those `data-testid` attributes are part of your implementation. Add exactly those names, on exactly those elements.
 - `untestable` is non-empty → step 3.0c before the TDD loop. Any `large` item makes it a stop (see 3.0c).
 - Tell the user one line: `Спецификационные тесты: <k> тестов на <m> требований, заморожены (<SPEC_SHA short>).` (in `USER_LANGUAGE`), plus `Нетестируемо в текущем коде: <ids> — делаю шов (3.0c).` when it applies.
@@ -546,6 +548,8 @@ After all AC — a full run of every gate configured in `.claude/flow.config.md`
 ```
 
 All configured gates must be green before PR. If something is red — try to fix (up to 2–3 iterations). If you cannot — stop and ask.
+
+**Keep the results as `<GATE_RESULTS>`.** After every full green run of the gates (this one, the one after step 3.5's e2e run, the one before a CI-fix push, the one after review fixes), record per gate the command exactly as configured, its result and its counts (`412 passed`, `e2e: 18 passed`), plus the tree they ran on: `git rev-parse HEAD^{tree}`, run as its own call after the last commit of that state. A later commit makes the record stale; the next full run replaces it. Step 8 hands it to `/report`, so the report does not run the same suite a second time on the same code.
 
 ### 3.5. E2E check
 
@@ -1208,7 +1212,7 @@ Which issues are in `DEV_BRANCH` but not yet released is answered by the open `d
 
 ### 8. Auto-report
 
-Immediately after merge, execute the `/issue-flow:report $ARGUMENTS` steps without pauses and without preview-confirm: gather facts from git/tests, map to issue AC, publish **one** comment via `mcp__github__add_issue_comment`. Details in the `/issue-flow:report` command. If the code-review marker says `review: ⚠ not performed — <reason>`, add one line to the report: the review skill did not run its multi-agent review, the PR got only a single-agent diff review, and why. The report's "Decisions without a stop" line copies the PR body's section of that name.
+Immediately after merge, execute the `/issue-flow:report $ARGUMENTS` steps without pauses and without preview-confirm, with `<GATE_RESULTS>` from this run (its step 2 decides whether they can stand in for a fresh run): gather facts from git/tests, map to issue AC, publish **one** comment via `mcp__github__add_issue_comment`. Details in the `/issue-flow:report` command. If the code-review marker says `review: ⚠ not performed — <reason>`, add one line to the report: the review skill did not run its multi-agent review, the PR got only a single-agent diff review, and why. The report's "Decisions without a stop" line copies the PR body's section of that name.
 
 This is also the step a **resumed** run lands on when the PR merged while the session was away.
 
