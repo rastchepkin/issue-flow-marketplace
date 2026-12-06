@@ -52,7 +52,7 @@ These become `.claude/flow.config.md`. Ask them together, with best-guess defaul
 | `SPEC_TESTS` / `SPEC_AUTHOR_MODEL` / `SPEC_MUTATION` | spec-driven tests: an isolated author writes frozen, traceable tests from the issue's spec; mutation survivors go back to that author | `on` (issues without a spec get one auto-drafted; `confirm` to approve drafts, `existing` to skip them) / `opus` / `on` (mutation self-skips while `MUTATION_*` tools are `none`) |
 | `BATCH_PARALLEL` / `WORKTREE_SETUP_CMD` | how many `/batch-work` issues run at once, each in its own worktree, and the command that prepares a fresh worktree (`{slot}` = 1..N) | `1` / `none`; above 1 only with a setup command that gives each slot its own ports and DB |
 | `BATCH_SPEC_PHASE` | `/batch-work` writes every issue's spec tests up front (Step A2), so related issues are read together and the author's questions come before the night | `on` |
-| `SPEC_MUTATION_BATCH` | `/batch-work` override of `SPEC_MUTATION` per task (`on` / `risk` / `off`) | `risk` |
+| `SPEC_MUTATION_BATCH` | `/batch-work` override of `SPEC_MUTATION` per task (`on` / `risk` / `off`; `off` = leave mutation to a scheduled whole-project `/mutation-test`) | `risk` |
 | `BACKLOG_LABEL` | label marking "needed, but not now" | `status:backlog` |
 | `PROD_ACTION_LABEL` | label marking "needs a manual prod step"; blank disables the release gate | `prod:action-required` |
 | `ISSUE_AUTHOR_GATE` | `/work-on-issue` and `/batch-work` refuse to start autonomous work on an issue whose author is not `OWNER` / `MEMBER` / `COLLABORATOR` until the user says so | **`on`**, always on a public repo (anyone can open an issue there). `off` only on a private repo where every issue author already has write access |
@@ -354,6 +354,7 @@ report, plus `bdd-trace.mjs`'s requirement → scenario → result table, is the
 |---|---|---|
 | `/work-on-issue` (each PR) | this issue's scenarios + the areas it touches (`BDD_PR_SCOPE`), locally | `BDD_DIR/bdd-reports/pr-<N>-<sha>/` (local), summary in the PR and the report comment |
 | `/batch-work` with `BDD_BATCH_SCOPE: deferred` | each PR: only its own scenarios; after the batch: the areas of every merged issue, once, on a clean `DEV_BRANCH` worktree | local; red scenarios in the batch log under *Ждёт решения*, with the issues that touched the area |
+| `/batch-work` with `BDD_BATCH_SCOPE: batch` | each PR: nothing; after the batch: every merged issue's own scenarios + the areas they touched, once, on a clean `DEV_BRANCH` worktree | as above |
 | `/push-to-prod` (each release) | the **full** regression against the deployed dev env (`BDD_RELEASE_TARGET`); red blocks the release | `index.html` + `report.json` on a GitHub prerelease `regression-<sha7>` (`BDD_PUBLISH`; private repos only unless you opt in), linked from the release PR |
 | `/regress` (on demand) | all / an area / an issue / a tag expression, local or dev | local |
 | `/bdd-backfill <area>` | pins existing behavior of an area after your sign-off, through an issue + PR | local + PR |

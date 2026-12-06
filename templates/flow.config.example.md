@@ -180,7 +180,9 @@
                                   risk = only for issues whose spec has a RISK-n [high] item -->
 - SPEC_MUTATION_BATCH: risk  <!-- /batch-work only, overrides SPEC_MUTATION for each task (on | risk | off). risk keeps the
                                   hardening where a surviving mutant is most costly and saves the slowest optional step on
-                                  the rest; cover those with a nightly /issue-flow:mutation-test. Missing key = SPEC_MUTATION. -->
+                                  the rest; cover those with a nightly /issue-flow:mutation-test. off = no mutation step in any
+                                  batch task: run /issue-flow:mutation-test over the whole project on a schedule (e.g. weekly)
+                                  and fix the survivors in one pass. Missing key = SPEC_MUTATION. -->
 
 ## BDD regression (optional; playwright-bdd — /work-on-issue 3.0/3.5/3.9, /push-to-prod 3.5, /regress, /bdd-backfill)
 <!-- This capability is built on playwright-bdd (Node + Playwright, a web UI or HTTP API to drive), whatever the app's
@@ -206,6 +208,9 @@
                                   batch, ONE run over the areas the merged issues touched, on a clean DEV_BRANCH worktree; red
                                   scenarios land in the log under "Ждёт решения" with the issues that touched that area.
                                   Faster, but a regression is caught after the merge, not before it.
+                                  batch = no BDD run in any PR (-bdd-scope defer); after the batch, ONE run over every merged
+                                  issue's own scenarios (@spec-<N>-) plus the areas they touched. Fastest; an issue's own
+                                  scenario is first run after its merge. The full regression still runs at /push-to-prod.
                                   per-issue = every PR runs BDD_PR_SCOPE as with /work-on-issue (the default when the key is missing).
                                   -no-merge batches always use per-issue: nothing lands on DEV_BRANCH to test. -->
 - BDD_RELEASE_TARGET: dev    <!-- dev = the deployed DEV_BRANCH at DEPLOY_DEV_BASE_URL (what is about to ship); local = app started locally from DEV_BRANCH -->

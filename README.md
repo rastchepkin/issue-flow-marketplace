@@ -140,8 +140,9 @@ When an issue changes behavior a scenario pins, it says so under `## Changes sce
 that scenario, and the scenario keeps the tags of every issue that shaped it. Any other red scenario is a
 regression. The full regression runs once per release, not per merge, and a red run blocks the release.
 In `/batch-work` with `BDD_BATCH_SCOPE: deferred`, each PR runs only its own scenarios, and the areas the
-batch touched run once on `DEV_BRANCH` after it. Red scenarios go to the batch log with the issues that
-touched their area.
+batch touched run once on `DEV_BRANCH` after it. With `BDD_BATCH_SCOPE: batch`, PRs run no scenarios at
+all, and that one run also covers every merged issue's own scenarios. Red scenarios go to the batch log
+with the issues that touched their area.
 `/regress` runs it on demand, and `/bdd-backfill <area>` brings existing features in. Setup:
 [APPLY.md](APPLY.md) Phase 7.6. The templates are in `templates/bdd/`.
 

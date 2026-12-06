@@ -1,6 +1,6 @@
 ---
 description: Autonomously drive an issue to merge into develop and publish a report — no per-step confirmations
-argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full] [-mutation on|risk|off] [-bdd-port <port>]"
+argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full|defer] [-mutation on|risk|off] [-bdd-port <port>]"
 model: opus
 ---
 
@@ -13,7 +13,7 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 `$ARGUMENTS` carries the issue number plus optional flags. Parse it once, up front:
 
 - **`<N>`** — the single positive integer in `$ARGUMENTS`. **Everywhere below, `$ARGUMENTS` used as an issue number means `<N>`** (flags stripped) — in `#$ARGUMENTS`, `issue_number=$ARGUMENTS`, the branch name, `Closes #$ARGUMENTS`, and the `/report $ARGUMENTS` hand-off. If no integer is present, stop and ask.
-- **`-bdd-scope <issue | affected | full>`** — overrides `BDD_PR_SCOPE` for this run (step 3.5b). The token right after `-bdd-scope` is its value, not the issue number. Ignored when `BDD` is not `on`. `issue` runs only this issue's scenarios (`@spec-<N>-`). It exists for `/batch-work` with `BDD_BATCH_SCOPE: deferred`, which runs the area regression once on `DEV_BRANCH` after the batch instead of once per PR. Any other value → stop and ask.
+- **`-bdd-scope <issue | affected | full | defer>`** — overrides `BDD_PR_SCOPE` for this run (step 3.5b). The token right after `-bdd-scope` is its value, not the issue number. Ignored when `BDD` is not `on`. `issue` runs only this issue's scenarios (`@spec-<N>-`). It exists for `/batch-work` with `BDD_BATCH_SCOPE: deferred`, which runs the area regression once on `DEV_BRANCH` after the batch instead of once per PR. `defer` runs no scenarios in this PR at all; it exists for `/batch-work` with `BDD_BATCH_SCOPE: batch`, which runs this issue's scenarios and its areas once on `DEV_BRANCH` after the batch. Any other value → stop and ask.
 - **`-mutation <on | risk | off>`** — overrides `SPEC_MUTATION` for this run (step 3.8). `risk` runs the mutation hardening only when the issue's spec has a `RISK-n [high]` item. `/batch-work` passes `SPEC_MUTATION_BATCH` here. Any other value → stop and ask.
 - **`-bdd-port <port>`** — the port this run's BDD app uses, for runs that share the machine with other runs (`/batch-work` with `BATCH_PARALLEL` above 1). Every BDD run of this flow then exports `BDD_FRESH_SERVER=1 BDD_PORT=<port>`, and the step-3.5b `DEV_BRANCH` check uses `<port>+2` instead of `BDD_WORKTREE_PORT`. The caller reserves `<port>` to `<port>+3` for this run: an app may take a second port next to its own (a separate API on `+1`), so the DEV_BRANCH check skips to `+2`. Without it, Playwright reuses whatever already listens on the default port, which may be another run's app on another branch.
 - **test-gate flags** — the other tokens starting with `-`. Only these are recognized; they change the **existing-test gate** (step 3.6) and nothing else:
@@ -581,7 +581,7 @@ Skip this step entirely if `E2E_PATH` is `none`. Otherwise, after green unit-TDD
 
 **If applicable:** the test must exercise the real stack end to end — real routing, real storage, no mocks of the layer under test — live under `E2E_PATH`, and be green before the PR. Run the e2e suite with `E2E_CMD`. Run the full `TEST_CMD` again only when the e2e work changed files outside `E2E_PATH` (a shared fixture, a `conftest.py`, source code): those can break other tests. New files under `E2E_PATH` alone are covered by the green `E2E_CMD` run. If `E2E_CMD` is absent, run the e2e tests through `TEST_CMD` only if it already covers `E2E_PATH`, and add `⚠ E2E_CMD is not set` to the PR body; never invent a runner command. Commit as a separate `test:` commit (or together with the `feat:` commit — your call, but e2e must be present in the PR diff).
 
-With `BDD: on`, the BDD scenarios are this issue's end-to-end tests. They were written at step 3.0. Run them in step 3.5b, and do not write separate e2e tests for the same ACs.
+With `BDD: on`, the BDD scenarios are this issue's end-to-end tests. They were written at step 3.0. Run them in step 3.5b (or, with `-bdd-scope defer`, leave them to the batch run), and do not write separate e2e tests for the same ACs.
 
 #### 3.5b. Local BDD run — the evidence (only with `BDD: on`)
 
@@ -592,6 +592,7 @@ Run the regression locally, with the app started by the config's `webServer`, so
 - `affected` (default): this issue's scenarios, plus every scenario in the areas it touches. The areas are the `@area-*` tags of every `.feature` file changed on this branch, plus the areas whose step definitions or screens the source diff touches. Grep expression: `@spec-<N>-|@area-<a1>|@area-<a2>…`.
 - `issue`: only this issue's scenarios, the ones it defined or changed. Grep expression: `@spec-<N>-`. Still work out the touched areas by the `affected` rule above and keep them as `<BDD_AREAS>`: `/batch-work` runs those areas on `DEV_BRANCH` after the batch, and the PR body names them. Since only this issue's scenarios run, a regression elsewhere in the area is not caught here. That is the trade-off this scope makes.
 - `full`: everything (no `--grep`).
+- `defer`: run nothing in this step. Work out `<BDD_AREAS>` by the `affected` rule above, as `issue` does, and go on to step 3.6. The scenarios still exist and are still checked statically (the step-3.0 red check, the step-3.9 trace); `/batch-work` runs `@spec-<N>-` and `<BDD_AREAS>` on `DEV_BRANCH` after the merge. A red scenario of this issue is then caught after the merge, not before it. That is the trade-off this scope makes. Skip the rest of 3.5b.
 
 First run `git rev-parse --short HEAD` as its own call and note the short SHA it prints as `<sha7>`. Then run the block below from the repository root. The parentheses make it a subshell: the `cd` must not outlive this call. In the main session a plain `cd` persists into every later Bash call, and steps 3.6 and 3.9 then run from `<BDD_DIR>` and silently see the wrong tree.
 
@@ -961,6 +962,7 @@ Spec gaps (behavior no requirement covers): <list from step 3.8, or "none">
 
 ## BDD evidence
 <only with BDD: on; omit otherwise>
+<with `-bdd-scope defer`, instead of the run line and the table: `Not run in this PR (batch mode): this issue's scenarios (`@spec-<N>-`) and the areas `<BDD_AREAS>` run once on <DEV_BRANCH> after the batch.` Then the scenario list from step 3.0 and the changed-scenarios line.>
 Local run `<RUN>` (scope: affected — `<grep expression>` | issue — `@spec-<N>-`; area regression for `<BDD_AREAS>` deferred to the batch run on <DEV_BRANCH> | full): <passed>/<total> scenarios green. Report with a screenshot per Given/When/Then step: `<BDD_DIR>/<BDD_REPORT_DIR>/<RUN>/index.html` (local; published evidence comes from the release run at `/push-to-prod`).
 <the "Requirement → scenario → result" table from trace.md, rows for #<N> only>
 Changed scenarios (from `## Changes scenarios`): `<feature>` — "<scenario>" — was <…>, now <…>. <or "none">
@@ -981,7 +983,7 @@ Manual steps are tracked in the issue's `## Prod checklist`; `/push-to-prod` gat
 - [x] Spec tests written by an isolated author, untouched by the implementer, every spec ID traced OR no spec on this issue
 - [x] All configured gates green (tests, lint, format, typecheck, e2e)
 - [x] E2E test added/updated OR noted "E2E not applicable: <reason>"
-- [x] BDD: every AC has a green scenario tagged `@spec-<N>-AC-<k>` OR BDD off / AC marked `no-bdd`
+- [x] BDD: every AC has a green scenario tagged `@spec-<N>-AC-<k>` (with `-bdd-scope defer`: a scenario, run by the batch after the merge) OR BDD off / AC marked `no-bdd`
 - [x] Existing-test changes judged and recorded OR existing tests not touched
 - [ ] docs/README updated if needed
 ```
