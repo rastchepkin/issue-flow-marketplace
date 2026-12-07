@@ -129,7 +129,8 @@ Copy from `templates/` into the repo (merge where a file exists):
      block of `settings.example.json` runs the first after every tool call (sub-agents included) and writes
      `.issue-flow/logs/trace-<session>.jsonl`; the second reads that file (or, best effort, an old session's
      transcript directory under `~/.claude/projects/`) and prints the agent tree, the time split, the slowest
-     calls and the commands repeated on unchanged code: `node .issue-flow/trace-report.mjs <file> [--batch <batch log>]`.
+     calls, the commands repeated on unchanged code, and token use per agent, role, model and issue (from the session's
+     transcripts): `node .issue-flow/trace-report.mjs <file> [--batch <batch log>] [--transcripts <session dir>]`.
      Copy the `hooks` block into `.claude/settings.json` by hand, like the permissions;
    - copy `templates/spec-trace.mjs` → `.issue-flow/spec-trace.mjs` and commit it. `/work-on-issue` step 3.9
      runs it (`Bash(node .issue-flow/spec-trace.mjs:*)` in the settings). If you adapt the test pathspecs of

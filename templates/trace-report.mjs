@@ -11,9 +11,17 @@
 //     change between versions: best effort, for ad-hoc analysis only. There a call's time starts when the model
 //     began writing it, so a long Write or Bash input counts its generation too; the hook trace's dur_ms is exact.
 // The report: the agent tree with each agent's time split into tools / its own model turns / waiting for its
-// sub-agents, the slowest calls, the same command run again on unchanged code, and the batch log's tasks.
+// sub-agents, the slowest calls, the same command run again on unchanged code, token use and its cost weight
+// per agent, model and issue, and the batch log's tasks.
+//
+// Names, parents and tokens come from the session's transcripts (~/.claude/projects/<project>/<session-id>/):
+// each sub-agent's agent-<id>.meta.json names its description, model and parent, and every model turn in the
+// transcripts carries its token usage. For a trace file the session directory is found from the trace's
+// SubagentStop lines; --transcripts <dir> overrides it. Without transcripts the report falls back to matching
+// sub-agent starts to Agent calls by time, which can mislabel agents started close together, and shows no tokens.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
+import { homedir } from 'node:os';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -22,7 +30,7 @@ const opt = (name, dflt) => {
 };
 const input = args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
 if (!input || !existsSync(input)) {
-  console.error('usage: node trace-report.mjs <trace.jsonl | transcript-session-dir> [--batch <file>] [--top <n>] [--issue <N>]');
+  console.error('usage: node trace-report.mjs <trace.jsonl | transcript-session-dir> [--batch <file>] [--transcripts <session dir>] [--top <n>] [--issue <N>] [--idle-min <m>]');
   process.exit(2);
 }
 const TOP = Number(opt('--top', 15));
@@ -70,8 +78,15 @@ const mutates = (tool, label) =>
   ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool) || ((tool === 'Bash' || tool === 'PowerShell') && MUTATING_BASH.test(label));
 
 // ---------- adapter 1: hook trace ----------
+let sessionDir = opt('--transcripts') ?? null;
 function fromTrace(file) {
   const ev = readJsonl(file);
+  const session = ev.find((e) => e.session)?.session;
+  if (!sessionDir && session) {
+    // no SubagentStop with a transcript path: look for the session in every project directory
+    const root = join(homedir(), '.claude', 'projects');
+    if (existsSync(root)) for (const p of readdirSync(root)) if (existsSync(join(root, p, `${session}.jsonl`))) sessionDir = join(root, p, session);
+  }
   const lastAgentCall = new Map(); // agent -> [{t, desc, type, model}] of Agent/Task calls, newest last
   for (const e of ev) {
     const t = Date.parse(e.ts);
@@ -97,7 +112,9 @@ function fromTrace(file) {
     }
     if (e.ev === 'SubagentStop') {
       a.type ||= e.agent_type || '';
+      a.stopOnly = !Number.isFinite(a.start);
       touch(a, t);
+      if (e.transcript && !sessionDir) sessionDir = dirname(dirname(e.transcript));
       continue;
     }
     if (e.ev !== 'PostToolUse' && e.ev !== 'PostToolUseFailure') continue;
@@ -161,8 +178,88 @@ function fromTranscripts(dir) {
   for (const a of agents.values()) if (a.toolUseId) a.parent = toolUseOwner.get(a.toolUseId) ?? 'main';
 }
 
-if (statSync(input).isDirectory()) fromTranscripts(input);
-else fromTrace(input);
+// ---------- names, parents and tokens from the session's transcripts ----------
+// USD per million tokens, API list prices (claude-api reference, cached 2026-11): input, output, cache write 5m,
+// cache write 1h, cache read. A subscription is billed differently: read the dollars as a weight that makes
+// tokens of different models and kinds comparable. A model missing here shows its tokens without a price.
+const PRICES = {
+  'claude-fable-5-2': [8, 40, 10, 16, 0.2],
+  'claude-opus-5-5': [4, 20, 5, 8, 0.2],
+  'claude-sonnet-5-5': [2, 10, 2.5, 4, 0.1],
+  'claude-haiku-5-5': [0.1, 0.5, 0.125, 0.2, 0.01],
+};
+// a cache write this big after a pause longer than the 5-minute cache lifetime is the agent's whole context
+// written again: the price of a long foreground wait (a CI watch, a test run) between two of its turns
+const COLD_MS = 5 * 60000;
+const COLD_MIN_TOKENS = 10000;
+const tokens = new Map(); // agent id -> usage summary
+function readUsage(id, file) {
+  const seen = new Set();
+  const s = { turns: 0, in: 0, cw: 0, cr: 0, out: 0, cost: 0, unpriced: 0, cold: 0, coldCw: 0, coldCost: 0, models: new Map() };
+  let prev = null;
+  for (const e of readJsonl(file)) {
+    const msg = e.message;
+    const u = msg?.usage;
+    if (!u || msg.role !== 'assistant') continue;
+    // one API response is written as several lines (one per content block), each with the same usage
+    const key = msg.id ?? e.requestId ?? e.uuid;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const t = Date.parse(e.timestamp);
+    const cw = u.cache_creation_input_tokens ?? 0;
+    const cw1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+    const [inp, out, cr] = [u.input_tokens ?? 0, u.output_tokens ?? 0, u.cache_read_input_tokens ?? 0];
+    if (!inp && !out && !cw && !cr) continue;
+    s.turns++;
+    s.in += inp;
+    s.cw += cw;
+    s.cr += cr;
+    s.out += out;
+    s.models.set(msg.model, (s.models.get(msg.model) ?? 0) + 1);
+    const p = PRICES[msg.model];
+    if (p) s.cost += (inp * p[0] + out * p[1] + (cw - cw1h) * p[2] + cw1h * p[3] + cr * p[4]) / 1e6;
+    else s.unpriced += inp + out + cw + cr;
+    if (prev !== null && Number.isFinite(t) && t - prev > COLD_MS && cw >= COLD_MIN_TOKENS) {
+      s.cold++;
+      s.coldCw += cw;
+      if (p) s.coldCost += (cw * (p[2] - p[4])) / 1e6;
+    }
+    if (Number.isFinite(t)) prev = t;
+  }
+  tokens.set(id, s);
+}
+function fromSession(dir) {
+  if (!dir) return;
+  dir = dir.replace(/[\\/]+$/, '');
+  if (existsSync(`${dir}.jsonl`)) readUsage('main', `${dir}.jsonl`);
+  const sub = join(dir, 'subagents');
+  if (!existsSync(sub)) return;
+  for (const f of readdirSync(sub)) {
+    const m = f.match(/^agent-(.+)\.jsonl$/);
+    if (!m || !agents.has(m[1])) continue;
+    const a = agents.get(m[1]);
+    readUsage(m[1], join(sub, f));
+    const metaFile = join(sub, `agent-${m[1]}.meta.json`);
+    if (!existsSync(metaFile)) continue;
+    try {
+      const meta = JSON.parse(readFileSync(metaFile, 'utf8'));
+      a.desc = meta.description || a.desc;
+      a.model = meta.model || a.model;
+      a.type = meta.agentType || a.type;
+      a.parent = meta.parentAgentId && agents.has(meta.parentAgentId) ? meta.parentAgentId : 'main';
+    } catch {
+      // a broken meta file keeps the time-matched name
+    }
+  }
+}
+
+if (statSync(input).isDirectory()) {
+  fromTranscripts(input);
+  sessionDir = input;
+} else fromTrace(input);
+fromSession(sessionDir);
+// a SubagentStop with no start, no call and no transcript (an internal helper of the harness): not an agent of the run
+for (const [id, a] of agents) if (a.stopOnly && !calls.some((c) => c.agent === id) && !tokens.has(id)) agents.delete(id);
 
 // ---------- analysis ----------
 const kids = new Map();
@@ -283,12 +380,65 @@ for (const r of reps.sort((p, q) => q.c.dur - p.c.dur).slice(0, TOP))
   console.log(`${m(r.c.dur)} min  ${r.who.slice(0, 26).padEnd(26)}  ${r.c.label.replace(/^cd \S+ && /, '').slice(0, 90)}  (again after ${((r.c.start - r.prev.start) / 60000).toFixed(0)} min)`);
 console.log(reps.length ? `total: ${reps.length} repeats, ${m(wasted).trim()} min. Heuristic: a repeat after a failed run or a flaky retry is expected; read before cutting.` : 'none found');
 
+// ---------- tokens ----------
+const k = (n) => `${(n / 1000).toFixed(0)}k`.padStart(7);
+const usd = (s) => (s.cost ? `$${s.cost.toFixed(2)}` : '').padStart(8) + (s.unpriced ? '+?' : '  ');
+const sum = (list) =>
+  list.reduce(
+    (t, s) => {
+      for (const f of ['turns', 'in', 'cw', 'cr', 'out', 'cost', 'unpriced', 'cold', 'coldCw', 'coldCost']) t[f] += s[f];
+      return t;
+    },
+    { turns: 0, in: 0, cw: 0, cr: 0, out: 0, cost: 0, unpriced: 0, cold: 0, coldCw: 0, coldCost: 0 },
+  );
+const row = (name, s) =>
+  console.log(`${name.slice(0, 44).padEnd(44)} ${String(s.turns).padStart(5)} ${k(s.in + s.cw)} ${k(s.cr)} ${k(s.out)} ${usd(s)} ${s.cold ? `${String(s.cold).padStart(3)} cold, ${k(s.coldCw).trim()} rewritten` : ''}`);
+const head = (title) => console.log(`\n## ${title}\n${''.padEnd(44)} turns  in+cw   read    out    ≈ USD   cold turns (cache rewritten after a pause > 5 min)`);
+const tokenAgents = [...tokens].filter(([id]) => agents.has(id) && shown(agents.get(id)));
+if (!tokenAgents.length) {
+  console.log(`\n## Tokens\nno transcripts found${sessionDir ? ` in ${sessionDir}` : ''}: pass --transcripts <~/.claude/projects/<project>/<session-id>>`);
+} else {
+  const total = sum(tokenAgents.map(([, s]) => s));
+  head(`Tokens by agent (top ${TOP} by cost weight; in+cw = fresh input and cache writes, read = cache reads)`);
+  for (const [id, s] of [...tokenAgents].sort((p, q) => q[1].cost - p[1].cost).slice(0, TOP)) {
+    const a = agents.get(id);
+    const model = [...s.models.keys()].map((x) => String(x).replace(/^claude-/, '')).join(',');
+    row(`${a.desc || id} [${model}]`, s);
+  }
+  const group = (title, keyOf) => {
+    const g = new Map();
+    for (const [id, s] of tokenAgents) {
+      const key = keyOf(agents.get(id), s);
+      if (!g.has(key)) g.set(key, []);
+      g.get(key).push(s);
+    }
+    head(title);
+    for (const [key, list] of [...g].map(([x, l]) => [x, sum(l)]).sort((p, q) => q[1].cost - p[1].cost)) row(`${key}`, list);
+  };
+  // the same kind of agent across issues: "Spec tests author #157" and "#159" are one role
+  group('Tokens by role (agent description with numbers taken out)', (a) => (a.id === 'main' ? 'main session' : String(a.desc || 'unnamed').replace(/#?\d+/g, 'N').replace(/\s+/g, ' ')));
+  group('Tokens by model', (a, s) => [...s.models.keys()].join(','));
+  if (!ISSUE) group('Tokens by issue (from the agent tree)', (a) => (issueOf(a) ? `#${issueOf(a)}` : a.id === 'main' ? 'main session' : 'no issue'));
+  console.log(`\ntotal: ${total.turns} model turns, ${k(total.in + total.cw).trim()} fresh input and cache writes, ${k(total.cr).trim()} cache reads, ${k(total.out).trim()} output${total.cost ? `, ≈ $${total.cost.toFixed(2)} at API list prices` : ''}`);
+  if (total.cold)
+    console.log(`cold turns: ${total.cold}, ${k(total.coldCw).trim()} tokens written to the cache again after a pause > 5 min${total.coldCost ? ` (≈ $${total.coldCost.toFixed(2)} over reading them)` : ''}. A long foreground wait (CI watch, a full test run) lets the cache expire.`);
+}
+
 const batch = opt('--batch');
 if (batch && existsSync(batch)) {
   console.log(`\n## Batch log — ${basename(batch)}`);
+  const started = new Map(); // issue -> task_start ts
   for (const e of readJsonl(batch)) {
-    if (e.event === 'task_end' && (!ISSUE || String(e.issue) === ISSUE))
-      console.log(`#${e.issue} ${String(e.kind).padEnd(12)} ${String(e.status).padEnd(12)} ${m((e.duration_s ?? 0) * 1000)} min  ${e.step ? `step ${e.step} ` : ''}${e.reason ?? ''}`.trimEnd());
+    if (e.event === 'task_start') started.set(String(e.issue), Date.parse(e.ts));
+    if (e.event === 'task_end' && (!ISSUE || String(e.issue) === ISSUE)) {
+      // a task_end without duration_s (an orchestrator that dropped the field): measure it from its task_start
+      const from = started.get(String(e.issue));
+      const dur = e.duration_s ?? (Number.isFinite(from) ? (Date.parse(e.ts) - from) / 1000 : null);
+      const note = e.duration_s == null && dur != null ? ' (from ts)' : '';
+      console.log(`#${e.issue} ${String(e.kind ?? '—').padEnd(12)} ${String(e.status).padEnd(12)} ${dur == null ? '     ?' : m(dur * 1000)} min${note}  ${e.step ? `step ${e.step} ` : ''}${e.reason ?? ''}${e.timings_invalid ? `  [timings: ${e.timings_invalid}]` : ''}`.trimEnd());
+    }
+    if (e.event === 'spec_phase') console.log(`spec phase ${JSON.stringify(e.group)}  ${e.duration_s ? `${m(e.duration_s * 1000)} min` : ''}  authors: ${(e.authors ?? []).map((a) => `#${a.issue} ${m((a.author_s ?? 0) * 1000).trim()}m`).join(', ')}`);
+    if (e.event === 'merge_driver') console.log(`#${e.issue} merge driver  ${String(e.outcome).padEnd(12)} ${m((e.wait_s ?? 0) * 1000)} min  PR ${e.pr}`);
     if (e.event === 'regress') console.log(`regress ${m((e.duration_s ?? 0) * 1000)} min  ${e.passed}/${e.total}`);
   }
 }

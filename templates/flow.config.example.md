@@ -34,6 +34,11 @@
 - LINT_CMD: uv run ruff check .
 - FORMAT_CMD: uv run ruff format --check .
 - TYPECHECK_CMD: uv run mypy
+- TEST_AFFECTED_CMD: none    <!-- optional. The local test run over the tests a change affects, with {paths} where the paths go,
+                                  e.g. `uv run pytest {paths}` (paths relative to where the command runs). Set → every local test run
+                                  of /work-on-issue runs only the affected tests (its "Local test scope"), and the whole suite runs
+                                  in CI only: worth it when the whole suite takes many minutes. none or missing → the whole TEST_CMD
+                                  locally, as before. A change to test config, root fixtures, settings or dependencies runs TEST_CMD. -->
 
 ## Frontend gates (a second suite, run only when a change touches FE_PATHS; all `none` if there is no separate frontend)
 - FE_PATHS: frontend/         <!-- space-separated paths/globs that belong to the frontend suite; a change touching any of them
@@ -42,6 +47,8 @@
 - FE_TYPECHECK_CMD: npm run typecheck
 - FE_TEST_CMD: npm run test
 - FE_BUILD_CMD: npm run build
+- FE_TEST_AFFECTED_CMD: none <!-- optional, the same for FE_TEST_CMD, e.g. `npx vitest related --run {paths}` (source files work:
+                                  vitest finds the tests that import them) -->
 
 ## E2E
 - E2E_PATH: tests/e2e/       <!-- where e2e tests live; set to `none` if the project has no e2e suite -->
@@ -62,8 +69,8 @@
 - AUTO_MERGE: false
 
 ## Batch (/issue-flow:batch-work)
-<!-- With AUTO_MERGE: true the batch never waits on CI unless a later issue needs that merge: it arms auto-merge, works on
-     other issues, and waits (≤ ~45 min) only right before the dependent one. With BATCH_PARALLEL above 1, unrelated issues
+<!-- The batch never waits on CI itself: once a PR is open and reviewed, a small merge-driver sub-agent waits for CI, merges
+     (or lets AUTO_MERGE do it) and publishes the report, while the next issue is already built on top of that PR (BATCH_STACK). With BATCH_PARALLEL above 1, unrelated issues
      (no shared files, no references) also run at the same time, each in its own git worktree.
      Parallel needs a project whose tests can run twice at once on one machine: a separate test database per run, no
      fixed ports in TEST_CMD / E2E. Give each run what it needs through WORKTREE_SETUP_CMD; {slot} is 1..BATCH_PARALLEL.
@@ -73,6 +80,10 @@
                                   tests up front (Step A2): related issues are read together, collisions between them and
                                   shared test helpers are found once, and the author's questions reach you before you leave.
                                   The tests wait on spec/<N> branches; each work run picks them up at step 3.0. -->
+- BATCH_STACK: on            <!-- on | off. on (also when missing): an issue whose predecessor's PR is open, reviewed and waiting
+                                  for CI starts on that PR's head instead of waiting for the merge; before it pushes, it waits for
+                                  the merge and moves its branch onto DEV_BRANCH (/work-on-issue step 3.10). off: it waits.
+                                  Needs WORKTREE_SETUP_CMD: a red predecessor's fix then runs in an extra slot BATCH_PARALLEL+1. -->
 - BATCH_PARALLEL: 1          <!-- 1 = one issue at a time in the main tree (default); 2–3 is a sensible maximum (tokens, rate limits, CPU) -->
 - WORKTREE_SETUP_CMD: none   <!-- run in each fresh worktree before work starts; required for BATCH_PARALLEL > 1, e.g.
                                   `cp /abs/path/to/repo/.env .env && echo "TEST_DB_SUFFIX=_s{slot}" >> .env && npm ci && uv sync`
@@ -220,7 +231,7 @@
                                   too (the screenshots become public: only with fake test data). none = keep it local only -->
 - BDD_WORKTREE_PORT: 3999    <!-- a port nothing else uses: runs in a clean DEV_BRANCH worktree start their own app on it.
                                   Reserve a block: an app may also take the next port (a separate API on +1). Parallel
-                                  /batch-work slot k uses BDD_WORKTREE_PORT+4k .. +4k+3, so keep +0 .. +4*BATCH_PARALLEL+3 free -->
+                                  /batch-work slot k uses BDD_WORKTREE_PORT+4k .. +4k+3, so keep +0 .. +4*BATCH_PARALLEL+7 free (the extra fix slot of BATCH_STACK) -->
 
 ## Spec Kit (optional; /issue-flow:spec-to-issues, and epic handling in /work-on-issue and /batch-work)
 <!-- For features too big for one issue: design them with GitHub Spec Kit (/speckit-specify → /speckit-clarify →

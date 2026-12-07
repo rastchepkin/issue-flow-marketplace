@@ -1,6 +1,6 @@
 ---
 description: Autonomously drive an issue to merge into develop and publish a report — no per-step confirmations
-argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full|defer] [-mutation on|risk|off] [-bdd-port <port>]"
+argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full|defer] [-mutation on|risk|off] [-bdd-port <port>] [-stack-on <PR>:<sha>]"
 model: opus
 ---
 
@@ -16,6 +16,7 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 - **`-bdd-scope <issue | affected | full | defer>`** — overrides `BDD_PR_SCOPE` for this run (step 3.5b). The token right after `-bdd-scope` is its value, not the issue number. Ignored when `BDD` is not `on`. `issue` runs only this issue's scenarios (`@spec-<N>-`). It exists for `/batch-work` with `BDD_BATCH_SCOPE: deferred`, which runs the area regression once on `DEV_BRANCH` after the batch instead of once per PR. `defer` runs no scenarios in this PR at all; it exists for `/batch-work` with `BDD_BATCH_SCOPE: batch`, which runs this issue's scenarios and its areas once on `DEV_BRANCH` after the batch. Any other value → stop and ask.
 - **`-mutation <on | risk | off>`** — overrides `SPEC_MUTATION` for this run (step 3.8). `risk` runs the mutation hardening only when the issue's spec has a `RISK-n [high]` item. `/batch-work` passes `SPEC_MUTATION_BATCH` here. Any other value → stop and ask.
 - **`-bdd-port <port>`** — the port this run's BDD app uses, for runs that share the machine with other runs (`/batch-work` with `BATCH_PARALLEL` above 1). Every BDD run of this flow then exports `BDD_FRESH_SERVER=1 BDD_PORT=<port>`, and the step-3.5b `DEV_BRANCH` check uses `<port>+2` instead of `BDD_WORKTREE_PORT`. The caller reserves `<port>` to `<port>+3` for this run: an app may take a second port next to its own (a separate API on `+1`), so the DEV_BRANCH check skips to `+2`. Without it, Playwright reuses whatever already listens on the default port, which may be another run's app on another branch.
+- **`-stack-on <PR>:<sha>`** — start this issue on top of a predecessor's PR that has not merged yet, so the work does not wait for that PR's CI. `/batch-work` passes it; `<PR>` is the predecessor's open PR (its CI running, its merge handed off), `<sha>` the commit of its head this run builds on, `<STACK_SHA>` below. The run branches from `<STACK_SHA>` (step 2), and until step 3.10 moves the branch onto `DEV_BRANCH`, every `origin/<DEV_BRANCH>` this command uses as the base of a range (`origin/<DEV_BRANCH>..HEAD`, `origin/<DEV_BRANCH>...HEAD`, the spec cherry-pick range, the step-3.6 test diff, the step-3.8 changed lines) means `<STACK_SHA>`: the predecessor's changes are not this issue's. Step 3.10 is mandatory before step 4: nothing is pushed while the branch still stands on the predecessor. A value that is not `<number>:<hex sha>` → stop and ask.
 - **test-gate flags** — the other tokens starting with `-`. Only these are recognized; they change the **existing-test gate** (step 3.6) and nothing else:
   - **none (default)** — the gate runs the **test-change judge** (an isolated sub-agent). It traces each changed test to the issue's requirements. A change the issue requires is auto-accepted and recorded. A change no requirement calls for stops and asks.
   - **`-ask`** — skip the judge; **any** edit or deletion of an existing test stops and asks. The strict pre-judge behavior, for work on critical code.
@@ -30,6 +31,7 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 
 - branch names → `DEV_BRANCH` / `PROD_BRANCH` (the literals `develop` / `main` in this file are placeholders)
 - gate commands → `TEST_CMD`, `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD`, and the `FE_*` gates (`FE_LINT_CMD`, `FE_TYPECHECK_CMD`, `FE_TEST_CMD`, `FE_BUILD_CMD`), which run only when the change touches `FE_PATHS` (literals like `uv run pytest` are placeholders)
+- local test scope → `TEST_AFFECTED_CMD`, `FE_TEST_AFFECTED_CMD` (missing → the whole suite locally, as before; see "Local test scope" below)
 - e2e → `E2E_PATH` (where e2e tests live) and `E2E_CMD` (the command that runs only them); skip every e2e instruction if `E2E_PATH` is `none`
 - CI check to wait on → `CI_CHECK_NAME`
 - review steps → `CODE_REVIEW_SKILL` / `SECURITY_REVIEW` (skip a step whose value is `none`)
@@ -52,6 +54,15 @@ If `.claude/flow.config.md` is missing, stop and ask the user to create it from 
 Required here: `DEV_BRANCH`, `TEST_CMD` (a value or `none`) and `CI_CHECK_NAME`. If any is absent, stop before step 1 and ask: this flow merges unattended, and it must not decide by itself what "green" means. `TEST_CMD: none` is allowed, but the PR body and the report then say `⚠ no test gate (TEST_CMD: none)`. Every other ⚠ line from the check above goes into the PR body under **Not configured** and into the final summary, so a reviewer sees which gates did not run.
 
 **Frontend gates.** Run the `FE_*` gates when a changed file matches `FE_PATHS`. If `FE_PATHS` is absent while any `FE_*` gate is set, run the `FE_*` gates on every change and add `⚠ FE_PATHS is not set: FE gates ran on every change`.
+
+**Local test scope.** CI runs the whole suite on every PR (step 6), and nothing merges before it is green. When the whole suite takes many minutes, running it locally as well, often twice per task, mostly repeats CI. So when `TEST_AFFECTED_CMD` is set, every local test run of this command (the TDD loop, the step-3 gate run, step 3.5, the seam of 3.0c, review and CI fixes) runs `TEST_AFFECTED_CMD` over the **affected tests** instead of `TEST_CMD`, and `FE_TEST_AFFECTED_CMD` instead of `FE_TEST_CMD` when that is set. The whole suite then runs in CI only. The affected tests, worked out again before each run, from the repository root:
+
+1. every test file the branch adds or changes, committed or not (`git diff --name-only origin/<DEV_BRANCH>...HEAD` and `git status --porcelain`, filtered to the step-3.6 `TESTS` pathspecs), the spec files among them;
+2. the tests of every source module the branch changes: the test directory the project's layout pairs with it (`backend/<app>/…` → `backend/tests/<app>/`, or `<module>.test.ts` beside `<module>.ts`);
+3. the test files that import a changed module by name (`git grep -l -w <module name> -- <test paths>`), when the module is shared;
+4. after a red CI run, the tests that failed there.
+
+Put them into the command's `{paths}` placeholder in the form the command expects (paths relative to the directory it runs in, as its comment in the config says). If the list comes out empty, or a change touches what every test depends on (test configuration, a `conftest.py` at the root, shared fixtures, settings, dependencies, migrations), run `TEST_CMD` instead. `LINT_CMD`, `FORMAT_CMD`, `TYPECHECK_CMD` and the other `FE_*` gates always run whole: they are fast. Record the scope in `<GATE_RESULTS>` (`TEST_AFFECTED_CMD: 214 passed in 9 files`), so step 8's report knows the whole suite ran only in CI. Without `TEST_AFFECTED_CMD`, everything below that says `TEST_CMD` means the whole suite, as before.
 
 Sibling commands are namespaced under the plugin: `/issue-flow:plan-issue`, `/issue-flow:spec-to-issues`, `/issue-flow:work-on-issue`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:batch-work`, `/issue-flow:ux-explore`, `/issue-flow:verify-deploy`, `/issue-flow:regress`, `/issue-flow:bdd-backfill`, `/issue-flow:mutation-test`.
 
@@ -344,6 +355,8 @@ git fetch origin <DEV_BRANCH>
 git checkout -b <type>/$ARGUMENTS-<kebab-summary> origin/<DEV_BRANCH>
 ```
 
+With `-stack-on <PR>:<STACK_SHA>`, branch from the predecessor instead: `git fetch origin pull/<PR>/head`, then `git checkout -b <type>/$ARGUMENTS-<kebab-summary> <STACK_SHA>`. If the fetch does not bring `<STACK_SHA>` (`git merge-base --is-ancestor <STACK_SHA> FETCH_HEAD` fails, run right after the fetch), stop and ask; under `/batch-work`, return `failed` with that reason. A resumed run finds its branch by the table above as usual; it is still stacked when `git merge-base --is-ancestor <STACK_SHA> HEAD` succeeds and `git merge-base --is-ancestor <STACK_SHA> origin/<DEV_BRANCH>` fails.
+
 Branch from `origin/<DEV_BRANCH>`, not from a local `<DEV_BRANCH>`. In a git worktree (parallel `/batch-work`), `git checkout <DEV_BRANCH>` fails because that branch is already checked out in the main tree. The step-5 `git push -u` sets the branch's real upstream.
 
 `<kebab-summary>` — a short 2–4 word English summary. **Never** branch from `main`, **never** work directly on `develop`/`main`.
@@ -558,6 +571,8 @@ After all AC — a full run of every gate configured in `.claude/flow.config.md`
 ```
 
 Do not run a gate twice on the same code: if you have edited no file since the last green `TEST_CMD` (typically the last AC's refactor step), that run is this full run's `TEST_CMD` result. The other gates still run.
+
+With `TEST_AFFECTED_CMD` set, `TEST_CMD` in this step and in the loops above means the affected tests ("Local test scope"): the whole suite runs in CI. In the TDD loop, run only the tests of the AC at hand while you work, and the affected tests once at the end.
 
 All configured gates must be green before PR. If something is red — try to fix (up to 2–3 iterations). If you cannot — stop and ask.
 
@@ -888,9 +903,21 @@ It prints `declared`, `tagged`, `scenarios` (BDD on), `uncovered`, `orphans` and
 - **Orphans** → a test claims a requirement that does not exist. Ask the author to re-tag it or remove the tag. Do not edit it yourself.
 - All empty (exit 0) → build the matrix for the PR body (step 5). For each ID: its tests (`git grep -n "#<N>/<ID>"`) and their status from the last `TEST_CMD` run. Every tagged test must be green, and manual IDs are listed as `manual: <reason>`.
 
+### 3.10. Move off the predecessor (only with `-stack-on`)
+
+**Skip unless** the run has `-stack-on <PR>:<STACK_SHA>` and the branch is still stacked (step 2). The branch carries the predecessor's commits, so it cannot be pushed or reviewed as it is: its PR would show both issues' changes, and CI would test code that is not on `DEV_BRANCH` yet. Move it onto `DEV_BRANCH` once the predecessor has merged.
+
+1. **Wait for the merge.** Read the PR: `gh pr view <PR> --json state,mergedAt`.
+   - `MERGED` → go on.
+   - `OPEN` → wait in the foreground in calls of at most four minutes: `gh pr checks <PR> --watch --interval 30` with the Bash `timeout` set to 240000, then read the state again. Up to ~60 minutes in total. Someone else merges it (`/batch-work`'s merge driver, or GitHub's auto-merge); never merge, update or push to the predecessor's PR yourself.
+   - `CLOSED` without a merge, or still open after ~60 minutes → this issue cannot land: stop and ask (the predecessor's state, and that this branch is built on it). Under `/batch-work` that is the <BLOCKED BEHAVIOR> with step `3.10`, reason `predecessor PR <PR> did not merge`, and the branch kept, unpushed, in `details`.
+2. **Move the branch**, from the repository root, each as its own call: `git fetch origin <DEV_BRANCH>`, then `git rebase --onto origin/<DEV_BRANCH> <STACK_SHA>`. That replays only this issue's commits. The predecessor's own commits are gone from the branch, since its squash merge already put them on `DEV_BRANCH`. A conflict → `git rebase --abort`, and it is the merge-conflict fork of the Mode section (stop and ask; under `/batch-work`, the <BLOCKED BEHAVIOR> with step `3.10`).
+3. **Did the base change?** `git diff --quiet <STACK_SHA> origin/<DEV_BRANCH>`. Exit 0: `DEV_BRANCH` now holds exactly the code this run was built on, the tree is the same as before the move, and every gate result still stands. Exit non-zero: the predecessor got CI fixes after `<STACK_SHA>`, or other PRs landed. Run the local gates again (step 3's gate run, with the step-3 scope rules) and the step-3.6 existing-test gate, now against `origin/<DEV_BRANCH>`. Its judge re-runs only if the tests differ from what it last judged.
+4. From here on, `origin/<DEV_BRANCH>` is the base again, also for "Rebuild state on resume" and step 3.9. Say in one line: `Ветка перенесена с PR #<PR> на <DEV_BRANCH>` in `USER_LANGUAGE`.
+
 ### 4. Commit and push
 
-**Precondition:** if step 3.0 ran, step 3.9 has exited 0 on the current tree. If it has not run yet, run it now. If the branch changes `.github/workflows/**` under `CI_CHANGES: judge`, the CI-change check from the "Decision judge" section has passed on the current tree.
+**Precondition:** with `-stack-on`, step 3.10 has moved the branch onto `origin/<DEV_BRANCH>`. If step 3.0 ran, step 3.9 has exited 0 on the current tree. If it has not run yet, run it now. If the branch changes `.github/workflows/**` under `CI_CHANGES: judge`, the CI-change check from the "Decision judge" section has passed on the current tree.
 
 Conventional-style in English (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`). One logically coherent commit per change, not "WIP".
 
@@ -1120,7 +1147,9 @@ The CI check to wait on is named `CI_CHECK_NAME` (from `.claude/flow.config.md`;
 gh pr checks <PR> --watch --interval 30
 ```
 
-Run it with the Bash tool's `timeout` parameter set to `600000` (10 minutes, the maximum). It returns when every check has finished (exit 0: all passed; non-zero: one failed), or the tool stops it at the timeout, which means still pending. Either way, then read the authoritative state with `mcp__github__pull_request_read(method=get_status, …)`, and with `method=get` for whether the PR merged.
+Run it with the Bash tool's `timeout` parameter set to `240000` (4 minutes). It returns when every check has finished (exit 0: all passed; non-zero: one failed), or the tool stops it at the timeout, which means still pending. Either way, then read the authoritative state with `mcp__github__pull_request_read(method=get_status, …)`, and with `method=get` for whether the PR merged. Repeat the pair while the checks are pending, up to the total each path below allows.
+
+**Why four minutes, not ten.** The model's prompt cache lives five minutes. A call that blocks longer lets it expire, and the next turn writes the agent's whole context to the cache again: at a context of 300k tokens, that costs about what thirty cache reads do. A wait in four-minute calls keeps the cache warm for the price of one short turn per call. The same holds for any other long foreground wait in this flow, such as a test run or a BDD run you wait on: split it into calls under five minutes (start it in the background, then read its output file in a loop with a limit under five minutes).
 
 **How to read a red check.** `gh pr checks <PR>` lists every check with a link. The run id is the number after `/actions/runs/` in the failing check's link. Then this prints only the failed steps' logs:
 
@@ -1161,12 +1190,12 @@ Keep this exact order: flags first, PR number last. The pre-approved permission 
 
 > ⚠️ **Precondition, and it is not optional.** `--auto` only defers the merge if the base branch has **required status checks** configured in branch protection. With none configured, GitHub merges **immediately** — silently bypassing the CI gate. So right after arming it, read the PR once: if it is **already merged** while `CI_CHECK_NAME` is still pending or queued, that misconfiguration just fired. Say so plainly to the user — `auto-merge merged the PR before CI ran — <DEV_BRANCH> has no required status checks in branch protection; fix that before the next run` — and carry on to step 7. The merge cannot be undone, but the user must know the gate is not real.
 
-With auto-merge armed, wait as described above: **one** `gh pr checks <PR> --watch --interval 30` call, so **at most ~10 minutes**. Then read the PR, including its mergeability, and take whichever branch applies. If the checks passed but the PR is not merged yet, read it once or twice more: GitHub merges within a minute or so of the last green check.
+With auto-merge armed, wait as described above: `gh pr checks <PR> --watch --interval 30` calls of four minutes, **at most ~12 minutes** in total (three calls). Then read the PR, including its mergeability, and take whichever branch applies. If the checks passed but the PR is not merged yet, read it once or twice more: GitHub merges within a minute or so of the last green check.
 
 - **Merged within the window** → continue to step 7 in the same turn. This is the common case; nothing is lost.
 - **`dirty`** → stop, as "How to check mergeability" says.
 - **Checks green but not merged, `behind`** → update the branch (see above) and wait once more, the same way. If it is still not merged after that, end the turn as in the pending case below.
-- **Still pending after ~10 minutes** → **end the turn cleanly.** Tell the user the PR is armed and will merge itself when CI goes green, and that re-running `/issue-flow:work-on-issue $ARGUMENTS` at any later point picks up at the report (step 2's resume table routes there). Do **not** keep polling, and do **not** offload the wait to a background task.
+- **Still pending after ~12 minutes** → **end the turn cleanly.** Tell the user the PR is armed and will merge itself when CI goes green, and that re-running `/issue-flow:work-on-issue $ARGUMENTS` at any later point picks up at the report (step 2's resume table routes there). Do **not** keep polling, and do **not** offload the wait to a background task.
 - **A check fails** → auto-merge stays armed but will not fire. Read the failing job's logs (`gh run view <run-id> --log-failed`, see above) and fix locally (up to 2–3 iterations). Every CI-fix push is new code that no security review has seen, and an armed PR merges it as soon as CI turns green. So for each iteration, in this order:
   1. `gh pr merge --disable-auto <PR>` — disarm **before** the push;
   2. fix locally, then run the "Before every CI-fix push" checks above (local gates, spec-lock, existing-test gate). A hit → stop, auto-merge stays off;
@@ -1178,7 +1207,7 @@ With auto-merge armed, wait as described above: **one** `gh pr checks <PR> --wat
 
 #### 6b. `AUTO_MERGE: false` — poll, then merge via MCP
 
-Wait as described above until all checks complete: at most two `gh pr checks <PR> --watch --interval 30` calls, the first with `timeout` 600000 and the second with 300000 (15 minutes in total). Wait in the foreground, inside your own turn. **Never** offload the wait to a background `Bash`/`sleep` task: such waits die on container reclaim and leave the flow hanging. Then read the result:
+Wait as described above until all checks complete: `gh pr checks <PR> --watch --interval 30` calls of four minutes (`timeout` 240000), at most four of them (16 minutes in total). Wait in the foreground, inside your own turn. **Never** offload the wait to a background `Bash`/`sleep` task: such waits die on container reclaim and leave the flow hanging. Then read the result:
 
 ```
 mcp__github__pull_request_read(method=get_status, owner=<OWNER>, repo=<REPO>, pullNumber=<PR>)
@@ -1191,7 +1220,7 @@ mcp__github__pull_request_read(method=get_status, owner=<OWNER>, repo=<REPO>, pu
   ```
 
 - **At least one failure** → read the failing job's logs (`gh run view <run-id> --log-failed`, see above), fix locally (up to 2–3 iterations: fix, run the "Before every CI-fix push" checks above, commit, push, wait for CI again; a hit in those checks is a stop). After each CI-fix push, re-run the step-5.6 security sub-agent on the pushed tree before you merge: the fix is code the earlier pass never saw. `verdict: findings` → stop as step 5.6 says. If you cannot fix it — stop and ask the user.
-- **Still pending/queued after the second wait** (> 15 minutes) → stop and notify the user. Re-running the command later resumes here.
+- **Still pending/queued after the last wait** (> 16 minutes) → stop and notify the user. Re-running the command later resumes here.
 
 ### 7. After the merge
 

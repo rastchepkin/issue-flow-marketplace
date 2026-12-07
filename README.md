@@ -97,8 +97,11 @@ What holds the flow together:
   is accepted by a sub-agent judge instead of a prompt; only an edit no requirement explains stops. So are open spec questions: a decision judge settles the technical ones (how a
   requirement is tested, internal design, versions) and records each decision for the user to read
   afterwards, so only questions that change what the client sees stop the run. The merge is handed to GitHub's auto-merge; and in `/batch-work`, an issue that
-  does need a decision is parked as an open PR while the batch moves on. The batch waits on CI only right
-  before an issue that needs the merge, and it can run unrelated issues in parallel worktrees (`BATCH_PARALLEL`).
+  does need a decision is parked as an open PR while the batch moves on. The batch itself never waits on CI:
+  a small merge-driver sub-agent waits, merges and reports, while the next issue is already built on top of
+  the open PR (`BATCH_STACK`) and moves onto `DEV_BRANCH` once it merges. Unrelated issues can run in
+  parallel worktrees (`BATCH_PARALLEL`). With `TEST_AFFECTED_CMD`, the local runs test only what a change
+  affects and the whole suite runs in CI.
 - **A batch asks its questions at the start, not at 3 a.m.** Before any issue is worked, `/batch-work`'s
   spec phase (`BATCH_SPEC_PHASE`) writes the spec tests for every issue in the batch:
   - One author reads each group of related issues together. It finds requirements that collide across
@@ -116,9 +119,13 @@ What holds the flow together:
   turns this log into an agent tree and prints, for each agent:
   - the time split: tools, model, waiting on sub-agents, and idle;
   - the slowest calls;
-  - the commands repeated on unchanged code.
+  - the commands repeated on unchanged code;
+  - token use (fresh input, cache writes, cache reads, output) with a cost weight at API list prices, by
+    agent, role, model and issue, and the "cold" turns: a pause over five minutes lets the prompt cache
+    expire, and the next turn writes the whole context again.
 
-  The batch wrap-up prints this command for you.
+  Names, parents and tokens come from the session's transcripts in `~/.claude/projects/`, found from the
+  trace (or `--transcripts <session dir>`). The batch wrap-up prints this command for you.
 
 ## Given/When/Then all the way down: the BDD regression
 
@@ -199,7 +206,7 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │   ├── bdd/                                 → BDD_DIR: playwright.bdd.config.ts, bdd-trace.mjs, features/{CONVENTIONS.md,steps/fixtures.ts}
 │   ├── spec-trace.mjs                       → .issue-flow/spec-trace.mjs: the step-3.9 traceability gate
 │   ├── trace-hook.mjs                       → .issue-flow/trace-hook.mjs: hook that logs every tool call and sub-agent
-│   ├── trace-report.mjs                     → .issue-flow/trace-report.mjs: timeline, time split, slowest and repeated calls
+│   ├── trace-report.mjs                     → .issue-flow/trace-report.mjs: timeline, time split, slowest and repeated calls, tokens
 │   ├── speckit/spec-template.md             → .specify/templates/overrides/ (only if the project uses Spec Kit)
 │   ├── github/                              → copy into the project's .github/ (issue + PR templates, ci.example.yml)
 │   ├── github.mcp.json                      → merge the github server into the project's .mcp.json
