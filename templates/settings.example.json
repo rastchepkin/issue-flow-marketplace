@@ -67,6 +67,7 @@
       "Bash(npm:*)",
       "Bash(npx:*)",
       "Bash(node bdd-trace.mjs:*)",
+      "Bash(node bdd-shots.mjs:*)",
       "Bash(node .issue-flow/spec-trace.mjs:*)",
       "Bash(node .issue-flow/trace-report.mjs:*)",
 

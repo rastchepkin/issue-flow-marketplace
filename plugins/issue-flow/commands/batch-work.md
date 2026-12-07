@@ -18,6 +18,7 @@ This command ships in the shared `issue-flow` plugin. Read **`.claude/flow.confi
 - `BATCH_STACK` (missing → `on`) for the stacked start (Scheduler);
 - `SPEC_MUTATION_BATCH` (missing → no override) for the mutation step of each task;
 - `BATCH_SPEC_PHASE` (missing → `on`), `SPEC_TESTS`, `SPEC_AUTHOR_MODEL` (missing → `opus`), `TEST_CMD`, `TEST_AFFECTED_CMD`, `TYPECHECK_CMD`, `LINT_CMD` for the spec phase (Step A2);
+- `UX_CONTRACT` (missing → `on`), `UX_MODEL` (missing → `opus`) for the UX contracts drafted before the spec phase (Step A2, item 0);
 - `BDD`, `BDD_DIR`, `BDD_BATCH_SCOPE` for the BDD regression (Step F);
 - `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `opus`), `CI_CHANGES` (missing → `ask`) for the spec questions (Step A). Each task applies them itself (`/work-on-issue`, section "Decision judge").
 
@@ -273,6 +274,8 @@ Then the issue goes back to `pending`. Log each question and its outcome in the 
 
 **When.** With `BATCH_SPEC_PHASE` not `off` (a missing key means `on`) and `SPEC_TESTS` neither `off` nor `existing`. Only for issues that already declare IDs (list items starting with `AC-<n>`, `RISK-<n>`, `EDGE-<n>` or `INV-<n>`) and have no `<!-- issue-flow:spec-tests -->` comment yet. An issue without IDs drafts its spec in its own work run (step 3.0a), as before. Run this step for an issue after Step A's questions for it are settled, since an answer can reword an AC. Write one `spec_phase` event per group (Run log).
 
+**0. UX contracts first.** The test author drives the UI through the controls an issue's `## UX` contract names, so a UI issue needs its contract before its author starts. For every eligible issue, run `/issue-flow:work-on-issue` step 2.5 exactly as written there (its "When" conditions, the sub-agent, writing the section to the issue), all dispatches in one message. Its `UX not applicable` lines and its one-line notes to the user are printed here, before the authors start. The work runs then find the `## UX` section in place and skip their own step 2.5. An issue that did not get a contract here (not eligible for the spec phase) drafts it in its own work run.
+
 **1. Groups.** Split the eligible issues into groups: the connected parts of the dependence graph (two issues are in one group when a chain of `related` pairs joins them). A group of one skips the helpers pass.
 
 **2. Helpers pass, per group of two or more.** One isolated sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`), in the main tree when nothing else runs there, else in a free slot worktree. Its prompt:
@@ -366,14 +369,16 @@ Your worktree is `<absolute path of the slot's worktree>`, a git worktree of thi
    {"status":"ci_pending","issue":N,"pr_url":"<url>","head_sha":"<the PR head's full sha>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>","bdd_areas":<as above>}
    {"status":"done_no_merge","issue":N,"pr_url":"<url>","ac":"closed | partial: <details>","review":"<as above>","test_changes":"<as above>","bdd_areas":<as above>}
 
+   These four also carry `"ux":"<as the PR body's UX section says, in one line: issue | spec | drafted (<k> screens, <m> assumptions) | not applicable | none>"`.
+
    `bdd_areas` is the `<BDD_AREAS>` list step 3.5b worked out from your diff, without the `@area-` prefix (`[]` when BDD is off).
 
    Every JSON object, whatever its status, also carries `"decisions"`: the questions the decision judge decided during this run, `[]` when none:
    "decisions":[{"step":"<step>","id":"<ID or null>","class":"answered|technical|reading","decision":"<one line>","manual_check":"<plain words, or empty>"}]
    Every JSON object, whatever its status, also carries `"marks"` and `"counts"` for the batch's run log. They are measurements, not narration. For marks, run `date -u +%s` as its own call at the moment each phase below starts, and once more right before you return (`"end"`). Put in the number it printed, copied, never estimated or rounded: a phase you did not stamp is left out, and the parent drops a set of marks that does not hold together. Do not report durations; the parent computes them:
-   "marks":{"setup":<epoch>,"1-2":…,"3.0":…,"3":…,"3.5":…,"3.6":…,"3.7":…,"3.8":…,"3.9":…,"4-5":…,"5.5-5.6":…,"review_fixes":…,"6":…,"7-8.5":…,"end":<epoch>}
-   ("setup" is the worktree setup command; "3" is the implementation with its local gates; "3.8" is mutation hardening: stamp it even when it finds nothing to do, so its time is not folded into 3.7; "6" is CI wait plus CI fixes plus the merge or the arming. A phase you re-enter, such as 3.9 after the author fixed coverage, keeps its first mark. Use exactly these keys: the parent drops any other.)
-   "counts":{"gate_fix_rounds":<local gate red → fix rounds in step 3>,"ci_runs":<CI runs you waited on>,"ci_fix_rounds":…,"review_agents":<agents_launched the code reviewer reported, or null>,"review_findings":<adequate findings fixed>,"security_findings":…,"spec_tests":<tests the author wrote>,"mutants_killed":<from 3.8, or null>,"bdd_scenarios":<scenarios run in 3.5b, or null>,"spec_author_runs":<spec-author dispatches in 3.0 and 3.9 (writing and tracing the spec tests)>,"spec_author_s":<seconds spent inside those dispatches>,"mutation_runs":<author dispatches in 3.8 (hardening against mutants), 0 when 3.8 skipped>,"mutation_s":<seconds spent inside them, the mutation tool runs included>,"judge_runs":<decision-judge and test-judge dispatches>,"judge_s":<seconds inside them>,"report_gates":"reused|ci|ran|null"}
+   "marks":{"setup":<epoch>,"1-2":…,"2.5":…,"3.0":…,"3":…,"3.5":…,"3.5c":…,"3.6":…,"3.7":…,"3.8":…,"3.9":…,"4-5":…,"5.5-5.6":…,"review_fixes":…,"6":…,"7-8.5":…,"end":<epoch>}
+   ("setup" is the worktree setup command; "2.5" is the UX contract draft (stamp it only when the step ran); "3" is the implementation with its local gates; "3.5c" is the UX review with its fixes; "3.8" is mutation hardening: stamp it even when it finds nothing to do, so its time is not folded into 3.7; "6" is CI wait plus CI fixes plus the merge or the arming. A phase you re-enter, such as 3.9 after the author fixed coverage, keeps its first mark. Use exactly these keys: the parent drops any other.)
+   "counts":{"gate_fix_rounds":<local gate red → fix rounds in step 3>,"ci_runs":<CI runs you waited on>,"ci_fix_rounds":…,"review_agents":<agents_launched the code reviewer reported, or null>,"review_findings":<adequate findings fixed>,"security_findings":…,"spec_tests":<tests the author wrote>,"mutants_killed":<from 3.8, or null>,"bdd_scenarios":<scenarios run in 3.5b, or null>,"ux_findings":<UX review findings, or null when 3.5c skipped>,"ux_fixed":<of them fixed here, or null>,"ux_followups":<of them left for a person, or null>,"spec_author_runs":<spec-author dispatches in 3.0 and 3.9 (writing and tracing the spec tests)>,"spec_author_s":<seconds spent inside those dispatches>,"mutation_runs":<author dispatches in 3.8 (hardening against mutants), 0 when 3.8 skipped>,"mutation_s":<seconds spent inside them, the mutation tool runs included>,"judge_runs":<decision-judge and test-judge dispatches>,"judge_s":<seconds inside them>,"report_gates":"reused|ci|ran|null"}
    For each `_s` count, run `date -u +%s` as its own call right before and right after each dispatch, and add up the differences. Measured, never estimated. They explain a long phase: a 38-minute 3.9 is either the author's second pass or the gate itself.
    {"status":"parked","issue":N,"pr_url":"<url> | null","branch":"<branch-name> | null","step":"<step-id, e.g. 3.6>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
    {"status":"escalation","issue":N,"branch":"<branch-name>","step":"<step-id>","reason":"<short label>","security":true|false,"details":"<verbatim payload to show the user>"}
@@ -525,6 +530,13 @@ Print the batch log under a Russian heading, in these sections, omitting any tha
 #N
   - <ID> (шаг <step>) — <decision>
 …
+
+### UX — проверь
+<только для задач с UI. Источник: строки из Step A2, п. 0, и поле `ux` из JSON задач.>
+UX-контракт составлен без тебя (допущения — в секции `## UX` задачи; поправь там, если не так):
+- #N — экранов <k>, допущений <m>
+UX-замечания, которые ран не стал делать сам (подробности — в секции UX тела PR):
+- #N — <pr_url> — <ux_followups> шт.
 
 ### Ветки спек-тестов
 Только если шла фаза спек-тестов (Step A2): `spec/<N>` и `spec/batch-<stamp>-g<k>` остались на GitHub. Ветки смёрженных задач больше не нужны; удаляешь их ты, агенту удаление веток запрещено: `git push origin --delete spec/<N> …` <!-- permission: prompts -->

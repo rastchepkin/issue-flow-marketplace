@@ -195,6 +195,19 @@
                                   batch task: run /issue-flow:mutation-test over the whole project on a schedule (e.g. weekly)
                                   and fix the survivors in one pass. Missing key = SPEC_MUTATION. -->
 
+## UX (only with a frontend; /issue-flow:spec-to-issues step 2.5, /issue-flow:work-on-issue steps 2.5 and 3.5c)
+<!-- Acceptance criteria say what must work, not what the screen carries, so an agent building a UI from them alone puts
+     a button on every backend capability and leaves out the controls that join the journey (cancel, back, the next
+     action after a save, the empty state's call to action). The UX contract (/issue-flow:ux-explore) lists every
+     control per screen with the reason it exists, plus what is deliberately left off; the implementer builds exactly
+     that, and a reviewer checks the screenshots against it. Both steps skip themselves when the FE_* block is absent. -->
+- UX_CONTRACT: on   <!-- on (also when missing) = a UI issue with no `## UX` section gets one before the spec tests:
+                         /work-on-issue drafts it unattended with /ux-explore -auto (assumptions recorded, never a stop);
+                         /spec-to-issues drafts the feature's ux.md and puts it into the sign-off. off = no contract step -->
+- UX_REVIEW: on     <!-- on (also when missing) = /work-on-issue step 3.5c: an isolated reviewer checks this issue's BDD step
+                         screenshots (static code review without them) against the contract; one round of fixes, never a stop -->
+- UX_MODEL: opus    <!-- the UX drafter and reviewer replace a designer's judgment; a weaker model reproduces the button pile -->
+
 ## BDD regression (optional; playwright-bdd — /work-on-issue 3.0/3.5/3.9, /push-to-prod 3.5, /regress, /bdd-backfill)
 <!-- This capability is built on playwright-bdd (Node + Playwright, a web UI or HTTP API to drive), whatever the app's
      own stack is: the plugin's templates/bdd/ and bdd-trace.mjs read Playwright's JSON report. A project that cannot
@@ -209,7 +222,7 @@
        on demand (/regress)  any subset, locally
      Setup: APPLY.md Phase 7.6. Conventions the agents follow: BDD_DIR/features/CONVENTIONS.md. -->
 - BDD: off                   <!-- on | off -->
-- BDD_DIR: e2e               <!-- dir holding playwright.bdd.config.ts, features/, bdd-trace.mjs -->
+- BDD_DIR: e2e               <!-- dir holding playwright.bdd.config.ts, features/, bdd-trace.mjs, bdd-shots.mjs -->
 - BDD_GEN_CMD: npx bddgen -c playwright.bdd.config.ts
 - BDD_TEST_CMD: npx playwright test -c playwright.bdd.config.ts
 - BDD_REPORT_DIR: bdd-reports   <!-- relative to BDD_DIR, gitignored; each run writes <BDD_REPORT_DIR>/<run-id>/ -->

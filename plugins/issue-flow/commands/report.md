@@ -124,10 +124,12 @@ Structure (English, 5 sections):
 - Decisions without a stop: <"none" OR copy the PR body's "Decisions made without a stop" list verbatim: `<ID> (step <step>) — <question> → <decision>`. Then add any decision from the issue's `<!-- issue-flow:decision -->` comments (step 3) that the PR body does not list. If the PR body has no such section, use the comments alone.>
 
   Like auto-accepted test changes, these are decisions no person made, so the report shows each one.
+- UX: <omit for a change with no UI. Otherwise copy the PR body's "UX" section verbatim: where the contract came from (its assumptions, when it was drafted unattended), how the review ran and what it fixed. The UX follow-ups also go under **Remaining**.>
 
 ## Remaining
 <either "nothing, AC fully closed", or an explicit list of what is not done and why — e.g., split off into follow-up issue #M>
 <if any decision above has a manual check, add: "Manual checks before acceptance:" with one item per check. They are part of what remains until someone does them.>
+<if the PR body lists UX follow-ups, or the UX contract was drafted unattended, add: "UX to decide:" with each follow-up, and one item "check the UX assumptions in the issue's `## UX` section" for an unattended contract.>
 <if the issue body has a `## Prod checklist`, add one line: "Manual prod steps: see `## Prod checklist` in the issue body — `/push-to-prod` gates the release on them." Do not copy the items here; the issue body is their single place.>
 ```
 

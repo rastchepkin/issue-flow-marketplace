@@ -370,7 +370,7 @@ that gates production.
    npm i -D @playwright/test playwright-bdd@^9.1   # 9.1+: AfterStep also runs after a failed step
    npx playwright install chromium
    ```
-2. **Copy the templates** from `templates/bdd/` into `<BDD_DIR>`: `playwright.bdd.config.ts`, `bdd-trace.mjs`,
+2. **Copy the templates** from `templates/bdd/` into `<BDD_DIR>`: `playwright.bdd.config.ts`, `bdd-trace.mjs`, `bdd-shots.mjs` (step screenshots for the UX review),
    `features/steps/fixtures.ts`, `features/CONVENTIONS.md`. In the config, set the local URL and the
    `webServer.command` that starts this app (`npm run dev`, `docker compose up`, …). If the project already has a
    Playwright config for other e2e tests, keep it. The BDD config is separate (`-c playwright.bdd.config.ts`).

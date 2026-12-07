@@ -62,7 +62,7 @@ Behavior depends on the flag parsed in Arguments.
 
 Goal: let a non-engineer (a manager) shape and approve the change before it becomes an issue.
 
-**0.1. UX exploration when the frontend is involved.** Decide whether the task plausibly changes something the user sees or interacts with — a new/changed screen, control, flow, state, or visual. If yes **and** the project actually has a frontend (its `FE_*` gates are present in `.claude/flow.config.md` and not `none`; a project without a frontend deletes that block, so an absent `FE_*` block means no frontend, the same as `none`), run **`/issue-flow:ux-explore`** on the task first and carry its outcome (chosen UI element, placement, states, flow) into the discussion and into the issue's "Proposed solution". For backend-only / config / docs tasks, skip UX.
+**0.1. UX exploration when the frontend is involved.** Decide whether the task plausibly changes something the user sees or interacts with — a new/changed screen, control, flow, state, or visual. If yes **and** the project actually has a frontend (its `FE_*` gates are present in `.claude/flow.config.md` and not `none`; a project without a frontend deletes that block, so an absent `FE_*` block means no frontend, the same as `none`), run **`/issue-flow:ux-explore`** on the task first and carry its outcome into the discussion, and its **UX contract** (screens, the complete action list with a source per action, what is deliberately left off, states, wireframe) into the issue's `## UX` section verbatim. `/work-on-issue` builds exactly that action list and reviews the screenshots against it, so a contract left out of the issue means an implementer guessing the UI. For backend-only / config / docs tasks, skip UX. Under `-auto` this step is skipped, and `/work-on-issue` step 2.5 drafts the contract unattended instead (unless `UX_CONTRACT` is `off`); a contract settled here with the user is the stronger one.
 
 **0.2. Discuss the change.** Talk it through with the user in `USER_LANGUAGE`: confirm the goal, scope, edge cases, and what is explicitly out of scope. Ask the 1–3 clarifying questions you would otherwise defer. Surface duplicate/overlap findings here if step 3's context-gathering (which you may do early) turns any up.
 
@@ -75,7 +75,7 @@ Goal: let a non-engineer (a manager) shape and approve the change before it beco
 <2–4 строки простыми словами: что человек увидит/сможет делать по-новому>
 
 UX (если был /ux-explore)
-<1–2 строки: какой элемент/экран/флоу выбрали; иначе строку опускаем>
+<1–2 строки: какой элемент/экран/флоу выбрали; затем по каждому экрану: главное действие, все кнопки (и что сознательно НЕ ставим); иначе блок опускаем>
 
 КРИТЕРИИ ПРИЁМКИ (AC) — каждый как «было → сделали → стало»
 - [ ] AC-1: Дано <исходное состояние>, когда <действие пользователя>, тогда <что он видит / что получилось>
@@ -215,6 +215,9 @@ If needed — `mcp__github__pull_request_read` on the 1–2 most relevant to see
 
 ## Proposed solution
 <what and how we do it, which files/modules are touched>
+
+## UX
+<only when step 0.1 ran /ux-explore: its UX contract verbatim, without its own `## UX` line — Role & job, Flow, `### Screen:` blocks with Primary action / Actions / Not here / States / Reuses / Wireframe. Omit for a change no user sees.>
 
 ## Acceptance criteria
 - [ ] AC-1: Given <state>, when <action>, then <observable outcome>

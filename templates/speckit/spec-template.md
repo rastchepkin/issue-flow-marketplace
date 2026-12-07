@@ -22,6 +22,10 @@
   3. Two sections the core template lacks: Risks (`RISK-<n>`) and Invariants (`INV-<n>`). Risks are the
      most important part and the part agents skip: how could this ship broken, or be abused?
   4. Each story states what it depends on, so the issues can be ordered and marked "Blocked by".
+  5. Each story that changes the UI names its screens (`**Screens**:`). How those screens look and which
+     controls they carry is not written here (this file stays "what and why"): it goes into `ux.md` next to
+     this file, the UX contract, which `/issue-flow:spec-to-issues` drafts with `/issue-flow:ux-explore` when
+     it is missing. Acceptance criteria alone leave the UI to the implementer's guess.
 
   ID rules: IDs are unique within the feature, never renumbered once issued, and new ones go at the end.
   Scope every EDGE/RISK/INV item to the story(ies) that can violate it: `(US1)` or `(US1, US3)`.
@@ -52,6 +56,8 @@
 
 **Depends on**: none
 
+**Screens**: [the screens or dialogs this story adds or changes, e.g. "Albums list (changed), New album dialog (new)" | none — no UI]
+
 **Acceptance Scenarios**:
 
 - **AC-1**: **Given** [initial state], **When** [action], **Then** [expected outcome]
@@ -69,6 +75,8 @@
 
 **Depends on**: [none | US1 — what exactly it needs from US1]
 
+**Screens**: [screens or dialogs | none]
+
 **Acceptance Scenarios**:
 
 - **AC-3**: **Given** [initial state], **When** [action], **Then** [expected outcome]
@@ -84,6 +92,8 @@
 **Independent Test**: [Describe how this can be tested independently]
 
 **Depends on**: [none | US1 | US2]
+
+**Screens**: [screens or dialogs | none]
 
 **Acceptance Scenarios**:
 

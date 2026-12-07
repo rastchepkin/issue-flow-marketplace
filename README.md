@@ -34,13 +34,13 @@ is never touched by updates, so there are no conflicts.
 ## The flow in one picture
 
 ```
-discussion ──/issue-flow:plan-issue──▶ GitHub Issue ──/issue-flow:work-on-issue N──▶ branch → spec tests → TDD → PR (Closes #N)
+discussion ──/issue-flow:plan-issue──▶ GitHub Issue ──/issue-flow:work-on-issue N──▶ branch → UX contract → spec tests → TDD → UX review → PR (Closes #N)
                     │                   AC-*, RISK-*,                         │
                     │                   EDGE-*, INV-*          spec tests by an ISOLATED author, frozen;
                     │                   (-backlog ⇒            mutation survivors → back to the author;
                     │                    status:backlog)       every spec ID traced to a test (grep)
              /issue-flow:ux-explore                                           │
-             for UI-shaped work                                               │
+             for UI-shaped work: ## UX contract                               │
                                                                               │
 big feature (Spec Kit):                                                       │
   /speckit-specify → /speckit-clarify → /speckit-plan                         │
@@ -84,6 +84,16 @@ What holds the flow together:
   numbered AC, risks, edge cases and invariants before any code exists. They are frozen, hardened
   against surviving mutants by that same author, and traced ID by ID in the PR. Otherwise the tests
   pass because they were shaped to fit the code.
+- **A UI is built to a contract, not guessed from the AC.** Acceptance criteria say what must work, not
+  what the screen carries. Built from them alone, a screen gets a button for every backend capability and
+  misses the controls that join the journey: cancel, back, the next action after a save, the empty state's
+  call to action. So every UI issue carries a `## UX` contract (`/issue-flow:ux-explore`): per screen, the
+  primary action, every control with the reason it exists (an AC, a flow step, a state), what is
+  deliberately left off, and the states. `/plan-issue` and `/spec-to-issues` (as the feature's `ux.md`)
+  settle it in the sign-off. When an issue lacks it, `/work-on-issue` drafts it unattended before the
+  spec tests and records its assumptions. The implementer builds exactly that list, and an isolated
+  reviewer checks the BDD step screenshots against it, fixing what breaks the contract or the journey
+  and listing the rest for a person (`UX_CONTRACT`, `UX_REVIEW`).
 - **Every command is resumable.** `/work-on-issue N` inspects branch, PR, and report state and
   re-enters at the right step, so a dead or dormant session costs one re-invocation, not a restart.
 - **Decisions are made before the work, not during it.** `/plan-issue` and `/spec-to-issues` run a
@@ -197,13 +207,13 @@ issue-flow-marketplace/                      ← repo root (the marketplace)
 │       ├── report.md            ★ one final comment on an issue
 │       ├── push-to-prod.md      ★ cut a DEV→PROD release
 │       ├── batch-work.md        ○ run work-on-issue over many issues
-│       ├── ux-explore.md        ○ UX wireframing partner → hands off to plan-issue
+│       ├── ux-explore.md        ○ UX wireframing partner → the ## UX contract; -auto for unattended runs
 │       ├── verify-deploy.md     ○ Dokploy adapter: is the merge live? (targets from flow.config)
 │       └── mutation-test.md     ○ manual mutation testing with the project's tool (command + targets from flow.config)
 ├── templates/                               ← copied INTO each target project (NOT part of the plugin)
 │   ├── flow.config.example.md               → becomes the project's .claude/flow.config.md (the only per-project coupling)
 │   ├── CLAUDE.snippet.md                    → merge into the project's CLAUDE.md
-│   ├── bdd/                                 → BDD_DIR: playwright.bdd.config.ts, bdd-trace.mjs, features/{CONVENTIONS.md,steps/fixtures.ts}
+│   ├── bdd/                                 → BDD_DIR: playwright.bdd.config.ts, bdd-trace.mjs, bdd-shots.mjs, features/{CONVENTIONS.md,steps/fixtures.ts}
 │   ├── spec-trace.mjs                       → .issue-flow/spec-trace.mjs: the step-3.9 traceability gate
 │   ├── trace-hook.mjs                       → .issue-flow/trace-hook.mjs: hook that logs every tool call and sub-agent
 │   ├── trace-report.mjs                     → .issue-flow/trace-report.mjs: timeline, time split, slowest and repeated calls, tokens
@@ -276,6 +286,8 @@ Sub-agents get their model from the spawn, not the command frontmatter, so those
 | test foundation author | `batch-work` Step A2 (spec phase) | opus (`SPEC_AUTHOR_MODEL`) | reads related issues together: finds requirements that collide across them and writes the shared test helpers once |
 | test-change judge | `work-on-issue` 3.6 | opus (`TEST_JUDGE_MODEL`) | it replaces a human approval gate — the one place not to cheap out |
 | decision judge | `work-on-issue` ⚖ forks, `batch-work` Step A | opus (`DECISION_JUDGE_MODEL`) | it decides which open questions are product (they go to the user) and settles the technical ones; a wrong call ships behavior nobody agreed to |
+| UX drafter | `work-on-issue` 2.5, `batch-work` Step A2 | opus (`UX_MODEL`) | runs `/ux-explore -auto` for a UI issue without a contract; its action list is what gets built |
+| UX reviewer | `work-on-issue` 3.5c | opus (`UX_MODEL`) | checks the step screenshots against the contract and the journey; it did not build the screen |
 | security review | `work-on-issue` 5.6 | opus | hard gate before merge; a miss ships a vulnerability |
 | code review | `work-on-issue` 5.5 | opus | it must actually orchestrate the multi-agent review skill (~8–12 sub-agents); a lighter model tended to skip the fan-out and skim the diff itself |
 | work driver | `batch-work` Step B | opus | runs the full `/work-on-issue` coding flow |

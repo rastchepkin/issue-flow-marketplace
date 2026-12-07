@@ -16,6 +16,28 @@ body:
     validations:
       required: true
   - type: textarea
+    id: ux
+    attributes:
+      label: UX
+      description: >-
+        Only for a change users see. The UX contract (/issue-flow:ux-explore): per screen, the primary action,
+        EVERY control with the reason it exists (an AC, a flow step, or an empty/error state), what is
+        deliberately left off, the states and a wireframe. The implementation adds no control this list does
+        not name. Left empty on a UI change, /work-on-issue drafts it unattended. Delete if no UI changes.
+      value: |
+        Role & job: <role> wants to <goal>; arrives from <entry point>.
+        Flow: <entry> → <step> → <where the user ends up, and what they can do next>
+
+        ### Screen: <name> (<route>)
+        Primary action: [[<Label>]] — <what it does>
+        Actions (every control on this screen; the implementation adds no other):
+        - [[<Label>]] — <what it does> — AC-1
+        - [ Cancel ] — <where it leads> — flow
+        Not here: <a control someone might add> — <why>
+        States: loading — … · empty — … + [ <CTA> ] · error — … + [ Retry ]
+    validations:
+      required: false
+  - type: textarea
     id: ac
     attributes:
       label: Acceptance criteria

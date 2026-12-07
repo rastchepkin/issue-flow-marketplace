@@ -1,6 +1,6 @@
 ---
 description: UX exploration & wireframing partner — figure out HOW a feature should look and behave, then hand off to /plan-issue. Use whenever the user is deciding which UI element to use, where/when to show a control, how a flow should work, or what states to handle — even if they never say "design" or "UX". Triggers on "как это должно выглядеть", "какой элемент/компонент использовать", "где показывать кнопку", "как пользователь будет этим пользоваться", "продумать флоу/экран/UX".
-argument-hint: "[the UX problem or feature to explore]"
+argument-hint: "[the UX problem or feature to explore] [-auto]"
 model: sonnet
 ---
 
@@ -8,7 +8,14 @@ Help the user decide **how a feature should look and how people will use it** �
 
 Work as a hybrid of a **senior product designer and a product manager**: you interview, you reason about the solution space, you sketch, and you converge on one buildable recommendation.
 
-> **Stack-agnostic.** This command ships in the shared `issue-flow` plugin and knows nothing about any one product. Everything concrete — the UI library, the project's own components, the user roles, the i18n setup — comes from **this** repo (step 0). Converse in `USER_LANGUAGE` from `.claude/flow.config.md`; if the file or the key is absent, use the language the user writes in. The hand-off target is `/issue-flow:plan-issue`.
+> **Stack-agnostic.** This command ships in the shared `issue-flow` plugin and knows nothing about any one product. Everything concrete — the UI library, the project's own components, the user roles, the i18n setup — comes from **this** repo (step 0). Converse in `USER_LANGUAGE` from `.claude/flow.config.md`; if the file or the key is absent, use the language the user writes in. The hand-off target is `/issue-flow:plan-issue`, or `/issue-flow:spec-to-issues` when it called you for a Spec Kit feature.
+
+**Why the result is a contract, not a sketch.** An agent that builds a screen from acceptance criteria alone gets the UX wrong in two predictable ways. It exposes every capability the backend has as a button, because nothing tells it which ones the user's job needs. And it leaves out the controls that join the steps of the journey (cancel, back, the next action after a save, the call to action in an empty state), because no acceptance criterion names them. Whatever this command decides therefore ends as a **UX contract** (format below): the complete list of actions per screen, each with the reason it exists, plus what is deliberately left off. The implementer builds exactly that list, and a reviewer checks the screenshots against it.
+
+## Modes
+
+- **interactive (default)** — the loop below, with the user.
+- **`-auto`** — unattended: `/issue-flow:work-on-issue` (step 2.5) and `/issue-flow:batch-work` call it for a UI issue that has no UX contract, and nobody is there to answer. Run step 0, frame the problem from the issue, skip step 2 (ask nothing), explore and decide yourself, and return only the UX contract. Every choice a person would have been asked about goes under `Assumptions`, one line each, so it can be reviewed later. Never widen the scope: the issue's acceptance criteria set what the feature does. You decide how it is reached and presented, and the flow controls it needs (getting in, back, out, onward) are part of that, not new scope.
 
 ## Voice
 
@@ -109,28 +116,69 @@ Empty (no matches):
 
 Recommend **one** solution. State why it wins, the trade-off you're accepting, and — briefly — what you rejected and why. One paragraph of honest reasoning beats a balanced-sounding survey.
 
-### 6. Hand off to /plan-issue
+### 5.5. Walk the journey, then fill in the action list
 
-End with a **copy-pasteable feature description in English**, shaped for `/plan-issue` and `feature_request.yml` (issue artifacts are English whatever the chat language):
+Before writing the contract, walk the chosen flow step by step as the user, and check it against this list. Each failed check either adds an action or becomes a line under `Not here`:
+
+- **Every step has a way forward and a way back or out.** A form has Cancel. A dialog closes. A wizard step has Back. A detail page links back to where the user came from.
+- **Every success leads somewhere.** After the primary action works, the user sees the result (the new row highlighted, a toast with a link, the opened record) and has the obvious next action: view it, add another, go back to the list. A dead end after a save is the most common gap.
+- **Every failure can be recovered.** An error state says what happened and offers Retry, or a way to fix the input, without losing what the user typed.
+- **Every empty state leads to the first useful action.** "No albums yet" plus `[ Create album ]`, not a blank table.
+- **Every destructive action is guarded.** Delete, remove and reset get a confirm dialog or undo.
+- **One primary action per screen.** If two actions compete for it, the job is unclear: settle which one the user came for.
+- **No capability without a job.** An action the backend allows but no step of the flow needs is not added. If an implementer would plausibly add it (CRUD screens tempt this: Edit, Duplicate, Export on every row), name it under `Not here` with the reason.
+- **Scale.** At 0, 1 and many items the screen still works: many items need search, filter or paging only when the job involves finding one; bulk actions only when a job acts on many at once.
+- **Roles.** A role that may see but not act sees no disabled pile of buttons: say what it sees instead.
+
+Then list **every** control per screen, and give each one its source: the acceptance criterion it serves (`AC-<n>`), the flow step it moves the user through (`flow`), or the state it rescues (`state: empty | error`). An action with no source does not go on the list. A flow step with no action is a gap: add the action.
+
+### 6. Hand off — the UX contract
+
+**The UX contract.** One English Markdown section, the same wherever it goes (an issue's `## UX`, a Spec Kit feature's `ux.md`). Issue artifacts are English whatever the chat language:
+
+````markdown
+## UX
+Role & job: <role> wants to <goal>; arrives from <entry point>.
+Flow: <entry> → <step> → <step> → <where the user ends up, and what they can do next>
+
+### Screen: <name> (<route, or where it lives in the shell>)
+Primary action: [[<Label>]] — <what it does>
+Actions (every control on this screen; the implementation adds no other):
+- [[Save]] — saves, returns to <list> with the new row highlighted — AC-2
+- [ Cancel ] — back to <list>, nothing saved; confirms first when the form has changes — flow
+- ⋯ › [ Delete ] — confirm dialog, then removed from the list — AC-5
+- [ Create album ] — in the empty state — state: empty
+Not here: <a control an implementer might add> — <why, or where it lives instead>
+States: loading — <…> · empty — <text> + [ <CTA> ] · error — <text> + [ Retry ] · no permission (<role>) — <what they see>
+Reuses: <existing components / screens by name>
+Wireframe:
+```text
+<the ASCII sketch(es), key states stacked>
+```
+
+Assumptions: <only from -auto: one line per choice made without a person; omit otherwise>
+````
+
+One `### Screen` block per screen or dialog the feature adds or changes; a dialog is its own block. Labels in the contract are the real UI labels in the product's main locale, or the i18n key when the project keeps them in translation files. Keep it proportional: a single new button on an existing screen is one Screen block with three lines, not a form.
+
+**Interactive mode — hand off to the planner.** End with a copy-pasteable feature description for `/plan-issue` and `feature_request.yml`:
 
 ```markdown
 ## Problem / Why
 <job-to-be-done, the role, the pain today>
 
-## User scenarios
-- <role> wants to <goal>, so they <flow>
-
 ## Proposed solution
 <the chosen pattern + which existing components/screens it reuses>
 
-## Wireframe
-<the ASCII sketch(es), including key states>
-
-## States to handle
-loading / empty / error / success / permission-gated (per role)
+## UX
+<the UX contract above, without its own heading line>
 
 ## Acceptance criteria (draft)
 - [ ] <observable behavior>
 ```
 
-Then offer to run `/plan-issue` with it. **Do not** write local plan files (`.claude/plans/`, `notes/`, `*-plan.md`) — the plan lives in the issue. Keep wireframes and notes in chat or in the issue body, never in committed repo files.
+Then offer to run `/plan-issue` with it. When `/issue-flow:spec-to-issues` called you, return the contract to it instead: it writes the feature's `ux.md`.
+
+**`-auto` mode — return the contract only.** Your final message is exactly the `## UX` section above, `Assumptions` included, or the single line `UX not applicable: <why>` when the issue changes nothing a user sees or operates. Nothing else: the caller writes it into the issue.
+
+**Do not** write local plan files (`.claude/plans/`, `notes/`, `*-plan.md`) — the plan lives in the issue. Keep wireframes and notes in chat or in the issue body, never in committed repo files. The one exception is a Spec Kit feature's `ux.md`, which `/issue-flow:spec-to-issues` writes into the feature directory.

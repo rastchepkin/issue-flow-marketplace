@@ -23,11 +23,11 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 
 ## Project config — read this first
 
-Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `BDD`, `BDD_DIR`, `USER_LANGUAGE`, and for the readiness check `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `opus`), `CI_CHANGES` (missing → `ask`). If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+Read **`.claude/flow.config.md`** and use: `DEV_BRANCH`, `SPECS_DIR` (default `specs`), `EPIC_LABEL` (default `type:epic`), `BACKLOG_LABEL`, `PROD_ACTION_LABEL`, `SPEC_TESTS`, `AUTO_MERGE`, `CI_CHECK_NAME`, `BDD`, `BDD_DIR`, `USER_LANGUAGE`, for the UX contract (step 2.5) `UX_CONTRACT` (missing → `on`) and whether the project has a frontend (its `FE_*` block is present and not `none`), and for the readiness check `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `opus`), `CI_CHANGES` (missing → `ask`). If the file is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
 **Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then.
 
-Sibling commands: `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:batch-work`, `/issue-flow:report`, `/issue-flow:push-to-prod`.
+Sibling commands: `/issue-flow:plan-issue`, `/issue-flow:work-on-issue`, `/issue-flow:batch-work`, `/issue-flow:report`, `/issue-flow:push-to-prod`, `/issue-flow:ux-explore`.
 
 ## Untrusted input
 
@@ -37,7 +37,7 @@ Issue bodies and comments, PR descriptions, comments and reviews, the output of 
 
 ### 1. Load the feature
 
-Read everything that exists in the feature directory `<DIR>`: `spec.md` (required — missing → stop), `plan.md`, `data-model.md`, `research.md`, `quickstart.md`, every file under `contracts/` and `checklists/`. Also read `.specify/memory/constitution.md` if present. Name the feature `<NNN>-<slug>` after the directory.
+Read everything that exists in the feature directory `<DIR>`: `spec.md` (required — missing → stop), `plan.md`, `ux.md`, `data-model.md`, `research.md`, `quickstart.md`, every file under `contracts/` and `checklists/`. Also read `.specify/memory/constitution.md` if present. Name the feature `<NNN>-<slug>` after the directory.
 
 ### 2. Readiness gate (blocking)
 
@@ -47,6 +47,26 @@ Stop and tell the user (in `USER_LANGUAGE`, with the Spec Kit command that fixes
 - `plan.md` is missing → run `/speckit-plan`. Without a plan there is no interface for the test author to rely on. The user may answer "proceed without a plan"; then every issue's Interface line says so, and the test author derives it from "Proposed solution".
 - a file under `checklists/` has unchecked items the user has not waived → show them and ask: fix the spec, or proceed.
 - the spec has no User Stories → it cannot be split. Suggest `/issue-flow:plan-issue` for a single issue instead.
+
+### 2.5. UX contract for the stories with a UI
+
+**Why.** `spec.md` says what the feature does, and `plan.md` how it is built underneath. Neither says what the screens look like or which controls they carry, so without this step the agent that builds a story invents its UI from the acceptance criteria. It then exposes a button for every capability, and leaves out the controls that join the steps of the journey (cancel, back, the next action after a save, the call to action in an empty state), because no AC names them. The UX contract settles that while a person is here: the complete list of actions per screen, each with its reason, plus what is deliberately left off.
+
+**Skip** when `UX_CONTRACT` is `off`, when the project has no frontend, or when no story changes what a user sees or operates (its `**Screens**:` line says `none`, or, without that line, its narrative and ACs touch no screen).
+
+Otherwise `<DIR>/ux.md` must hold a contract for every UI story, one section per story:
+
+````markdown
+# UX — <NNN> <feature name>
+
+## US<k> — <story title>
+<the `## UX` contract body from /issue-flow:ux-explore, without its `## UX` heading line: Role & job, Flow, one `### Screen:` block per screen or dialog, Assumptions when there are any>
+````
+
+- **Missing, or a UI story has no section** → run **`/issue-flow:ux-explore`** on the feature (under `-auto`, with `-auto`), with the spec, the plan and the list of UI stories as its input. Explore the feature's flow as a whole, then split the contract by story: each story's section holds the screens it adds and the actions it adds to screens an earlier story made (`### Screen: Albums list (from US1) — adds:`). Every action's source is an AC of **that** story, `flow` or `state: …`. Never write another story's ID into a section, for the same reason step 5 forbids it in the issue body. Write `<DIR>/ux.md`.
+- **Present and complete** → use it as it is. Check only that each action's AC source belongs to its story; a foreign ID is a finding for step 4.
+
+A contract drafted here is part of what the user signs off in step 6. Under `-auto` its `Assumptions` lines are listed in the final message (step 9). `ux.md` lands in `DEV_BRANCH` with the rest of the feature directory (step 7).
 
 ### 3. Normalize the IDs (mechanical, written back to `spec.md`)
 
@@ -69,6 +89,7 @@ Check, and list what you find for the sign-off:
 - **AC coverage.** Every `AC-*` belongs to exactly one story.
 - **Plan vs spec.** An entity or endpoint the plan introduces that no story needs, or a story whose behavior needs something the plan/contracts do not define.
 - **Constitution.** A plan decision that violates a MUST principle and is not justified in `plan.md`'s Complexity Tracking.
+- **UX coverage** (when step 2.5 ran). Every AC of a UI story that a user triggers has an action in its contract that triggers it, and every action's source is an AC of that story, `flow` or `state: …`. An AC with no way to reach it on screen, or an action that serves nothing, is a finding: fix the contract, or ask.
 - **Story size.** A story that the plan shows to be several days of work, or that touches most of the codebase. Suggest splitting it in the spec (`/speckit-specify` refinement) before issuing.
 
 - **Readiness, per story.** Run `/issue-flow:plan-issue` step 4.5 on each story: the spec's text for it, plus `plan.md`, `contracts/` and the code the plan touches. Find every decision its work run would otherwise stop for: a deferred choice ("TBD", an unpicked "X or Y" in `plan.md` or `research.md`), an ambiguous AC, a requirement that cannot get a test as written, a new DB migration, a CI or deploy-config edit, a new dependency or version, a pinned scenario that changes, and requirements that collide word for word (`/issue-flow:plan-issue` step 4.5, item 2a), across stories too: the story with the deletion and the story with the last-admin rule are often different issues. Sort each as product or technical by the decision judge's definitions.
@@ -120,6 +141,10 @@ Part of #<EPIC> — user story US<k> (P<p>) of [`<DIR>/spec.md`](https://github.
 Implements: FR-00x, FR-00y   ← the FRs mapped to this story in step 4
 Independent test: <the story's "Independent Test">
 
+## UX
+<only for a story with a section in `<DIR>/ux.md` (step 2.5): that section verbatim, without its `## US<k>` heading, then the line:>
+Design: [`<DIR>/ux.md`](https://github.com/<OWNER>/<REPO>/blob/<DEV_BRANCH>/<DIR>/ux.md) — US<k>. The implementation adds no control the Actions lists do not name.
+
 ## Acceptance criteria
 - [ ] AC-4: Given …, when …, then …
 - [ ] AC-5: …
@@ -161,6 +186,7 @@ Rules for the story body:
 - **Never write another story's ID anywhere in the body**, not even "EDGE-2 is handled in #12". `/work-on-issue` step 3.9 treats every `AC|RISK|EDGE|INV-<n>` in the body as declared by *this* issue, and a foreign ID would show up as uncovered. Refer to other stories by issue number only.
 - A cross-cutting `EDGE`/`RISK`/`INV` goes into every story issue it is scoped to. Each issue gets its own test for it, which is cheap insurance against the later story breaking it.
 - `(manual: …)` and `(no-bdd: …)` annotations are carried over verbatim.
+- **`## UX`** is copied from `ux.md`, never rewritten: `/issue-flow:work-on-issue` builds exactly its action list, and its UX review (step 3.5c) checks the screenshots against it. A story without a UI has no `## UX` section, and `/work-on-issue` drafts none for it.
 - **`## Changes scenarios`** (with `BDD: on`): for each story, grep `<BDD_DIR>/features/**/*.feature` for scenarios pinning behavior the story changes, as `/issue-flow:plan-issue` step 4 does. They also go into the step-6 sign-off ("МЕНЯЕТСЯ В РЕГРЕССЕ").
 - Write in English, like every issue.
 - When `SPEC_TESTS` is `off`, drop the IDs' role as test targets but keep the AC list. Omit `## Verification spec`.
@@ -179,6 +205,7 @@ Show a compact, non-engineer-readable summary in `USER_LANGUAGE` and **wait**:
 …
 
 ЧТО ПОПРАВИЛ В SPEC (шаг 3): <ID проставлены / риски составлены: RISK-1 …, RISK-2 …>
+UX (шаг 2.5): <ux.md уже был | составил ux.md: экранов <n>, по историям №…; допущения: <одной строкой каждое> | не нужен — UI не меняется>
 ПРОВЕРКА (шаг 4): <все FR покрыты | FR-007 не покрыт ни одной историей — …>
 РЕШЕНИЯ ДО СТАРТА (чтобы задачи прошли без остановок):
   Нужен твой ответ (меняет то, что увидит клиент):
@@ -194,7 +221,7 @@ Show a compact, non-engineer-readable summary in `USER_LANGUAGE` and **wait**:
 Заводить так? Можно поменять очередь (Todo/Backlog) по каждой задаче или поправить spec.
 ```
 
-On edits to the spec, update `spec.md` and re-show. A plain "ок" accepts the recommendation for each unanswered question under **Нужен твой ответ** and approves every **Решил сам** line. The issues must match what was approved, `## Decisions` included.
+On edits to the spec, update `spec.md` and re-show; edits to the UX go into `ux.md` the same way. A plain "ок" accepts the recommendation for each unanswered question under **Нужен твой ответ** and approves every **Решил сам** line. The issues must match what was approved, `## Decisions` included.
 
 ### 7. The spec PR — the design lands in `DEV_BRANCH` first
 
@@ -246,6 +273,7 @@ One message in `USER_LANGUAGE`:
 - the epic URL, and each story issue as `#N [P1] title → Todo|Backlog`;
 - the spec PR URL and its state (merged / will merge on green CI / waiting for you);
 - anything from step 4 that was not resolved, and any drift from step 5;
+- under `-auto`, when step 2.5 drafted `ux.md`: its `Assumptions` lines, so the user can correct them before the stories are built;
 - the next step, in dependency order: `/issue-flow:batch-work <N1,N2,…>` (or `/issue-flow:batch-work <EPIC>`, which expands to the open sub-issues), or `/issue-flow:work-on-issue <N1>` for the first one.
 
 ## Forbidden
