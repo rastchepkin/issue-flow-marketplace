@@ -2,6 +2,7 @@
 description: Autonomously drive an issue to merge into develop and publish a report — no per-step confirmations
 argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full|defer] [-mutation on|risk|off] [-bdd-port <port>] [-stack-on <PR>:<sha>] [-opus]"
 model: sonnet
+effort: medium
 ---
 
 Take issue `#$ARGUMENTS` in the current repo and drive it to completion **autonomously**: branch → UX contract (UI issues) → spec tests (isolated author) → TDD → UX review → PR → green CI → merge to `develop` → automatic `/report`. The issue is the single source of truth.
@@ -25,6 +26,8 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
   - **`-bypass-low`** — deprecated alias for the default (the judge already auto-accepts the changes the issue requires, which covers what this flag used to). Accept it silently; do not error.
 
 The test-gate flags affect **only** the existing-test gate. Every other "stop and ask" fork in the Mode section (merge conflict, unfixable CI, AC ambiguity, scope expansion, security finding) still escalates exactly as before — `-bypass` does **not** silence those, and the step-3.6 **deny-list** overrides `-bypass` as documented in that step. Which of those forks are technical enough to settle without a person is decided by the **decision judge** (its own section below), never by these flags.
+
+**Effort.** The command's own `effort:` (medium) covers this thread only. Sub-agents get theirs from the spawn: the ones where a miss is costly and not visible at once (UX drafter and reviewer, spec-test author, code review, security review) are dispatched with `effort=high`, as marked below. The judges and everything not marked take the session default. The `effort` parameter on an Agent call needs Claude Code 2.1.292 or later: on an older client, or if the call rejects it, dispatch without it and go on. An effort level the model does not support falls back to the highest one it does.
 
 ## Project config — read this first
 
@@ -371,7 +374,7 @@ Branch from `origin/<DEV_BRANCH>`, not from a local `<DEV_BRANCH>`. In a git wor
 
 **A Spec Kit story** (`<SPEC_DIR>` from step 1) whose `<SPEC_DIR>/ux.md` has a `## US<k>` section: take that section instead of drafting, and write it to the issue as below, with the first line `_From <SPEC_DIR>/ux.md (signed off with the spec)._` instead of the "drafted" line.
 
-**Otherwise draft it unattended.** Dispatch one sub-agent (`subagent_type=general-purpose`, `model=<UX_MODEL>`). Give it the issue and the repo, nothing of your own plan:
+**Otherwise draft it unattended.** Dispatch one sub-agent (`subagent_type=general-purpose`, `model=<UX_MODEL>`, `effort=high`). Give it the issue and the repo, nothing of your own plan:
 
 ```
 Run the /issue-flow:ux-explore command in -auto mode for issue #<N> of this repo: invoke the `issue-flow:ux-explore` skill with the arguments `-auto issue #<N>`, or, if it cannot be invoked, follow that command's documented flow yourself (plugin file commands/ux-explore.md). Nobody will answer questions: decide, and record each choice a person would have been asked about under Assumptions. You are read-only: do not edit, commit, push, or post anything.
@@ -415,7 +418,7 @@ Tell the user `Спецификационные тесты взяты из фа�
 
 #### 3.0a. Draft the spec when the issue has none
 
-The spec decides what gets tested. If the implementer wrote it, it would shape the requirements around the code it plans to write, which is the same circularity as writing its own tests. So the draft comes from a **separate** sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`). Give it the issue and the repo, and nothing of your own:
+The spec decides what gets tested. If the implementer wrote it, it would shape the requirements around the code it plans to write, which is the same circularity as writing its own tests. So the draft comes from a **separate** sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`, `effort=high`). Give it the issue and the repo, and nothing of your own:
 
 ```
 You are the SPEC WRITER for issue #<N> in this repo. Another agent will turn your spec into tests, and a third will implement the change. Neither may change your output. Do not write tests or code.
@@ -466,10 +469,10 @@ A spec drafted here is weaker than one a human signed off in `/plan-issue`. That
 
 The issue number in the tag keeps IDs from different issues apart, since every issue has its own `AC-1`.
 
-**Isolation.** Dispatch **one** sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`, default `opus`). Give it the issue (body + all comments) and the repo. Give it **nothing** of your own: no approach, no plan, no file list, not the step-1 notification. When step 1 found a `<SPEC_DIR>`, add the "Design docs" paragraph to its prompt (below). Those documents were approved before this issue existed, so they carry none of your reasoning. On a resume where the branch already has source changes but no spec commit, also pass `git diff --name-only origin/<DEV_BRANCH>...HEAD` and tell it not to open those files. Note in the PR body that independence was reduced.
+**Isolation.** Dispatch **one** sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`, `effort=high`). Give it the issue (body + all comments) and the repo. Give it **nothing** of your own: no approach, no plan, no file list, not the step-1 notification. When step 1 found a `<SPEC_DIR>`, add the "Design docs" paragraph to its prompt (below). Those documents were approved before this issue existed, so they carry none of your reasoning. On a resume where the branch already has source changes but no spec commit, also pass `git diff --name-only origin/<DEV_BRANCH>...HEAD` and tell it not to open those files. Note in the PR body that independence was reduced.
 
 ```
-Agent(subagent_type="general-purpose", model="<SPEC_AUTHOR_MODEL>", description="Write spec tests",
+Agent(subagent_type="general-purpose", model="<SPEC_AUTHOR_MODEL>", effort="high", description="Write spec tests",
       prompt="<the prompt below>")
 ```
 
@@ -681,7 +684,7 @@ The report stays local (`<BDD_REPORT_DIR>` is gitignored). The published, full-r
 
 It writes `shots/index.md` (every scenario, its steps in order, each step's screenshot path) and exits 1 when no screenshot came out (BDD off, `-bdd-scope defer`, only `@api` scenarios). Then the review is **static**: the reviewer reads the changed UI code against the contract, and the PR body says `UX review: static (no screenshots)`.
 
-**Dispatch** one read-only sub-agent (`subagent_type=general-purpose`, `model=<UX_MODEL>`). Give it facts only: the issue, the screenshots, the changed files. Not your plan, and not what you think is weak:
+**Dispatch** one read-only sub-agent (`subagent_type=general-purpose`, `model=<UX_MODEL>`, `effort=high`). Give it facts only: the issue, the screenshots, the changed files. Not your plan, and not what you think is weak:
 
 ```
 You are the UX REVIEWER for issue #<N> in this repo. Another agent built the change; you did not, and you must not edit, commit, push, or post anything. Reading code and opening images is allowed.
@@ -932,7 +935,7 @@ This step is **not a stop point** — the work continues. Tell the user in one l
 
 A green spec suite can still let real bugs through. A **surviving mutant** in the code this branch changed is concrete evidence of that: a deliberate bug that no test catches. The fix belongs to the **test author**, not to you. You would write the test that fits your own code, which is the failure this whole design exists to avoid.
 
-Dispatch one sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`). Again pass no reasoning of your own, only the facts:
+Dispatch one sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`, `effort=high`). Again pass no reasoning of your own, only the facts:
 
 ```
 You are the TEST AUTHOR for issue #<N>, hardening the spec tests you (or an earlier author) wrote. Read-only for all non-test files.
@@ -1130,9 +1133,9 @@ Then dispatch. Skip either sub-agent whose skill is `none` in `.claude/flow.conf
 The security review re-runs on resume, because a stale pass is not a pass. Skip it only when the PR has a `<!-- issue-flow:security-clean <sha> -->` comment, posted by the account this flow runs as, whose `<sha>` equals the PR's current head SHA exactly (`head.sha` from `pull_request_read(method=get)`): that pass reviewed this very code. Any other head, a newer push or a merge of `DEV_BRANCH` included, re-runs it.
 
 ```
-Agent(subagent_type="general-purpose", model="<FLOW_MODEL>", description="Code review PR",
+Agent(subagent_type="general-purpose", model="<FLOW_MODEL>", effort="high", description="Code review PR",
       prompt="<code-review prompt below>")
-Agent(subagent_type="general-purpose", model="<FLOW_MODEL>", description="Security review branch",
+Agent(subagent_type="general-purpose", model="<FLOW_MODEL>", effort="high", description="Security review branch",
       prompt="<security prompt below>")
 ```
 

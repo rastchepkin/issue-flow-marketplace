@@ -2,6 +2,7 @@
 description: Spec Kit feature (specs/NNN-*) → an epic issue plus one sub-issue per user story, ready for /work-on-issue. Default: sign-off first; -auto creates straight away.
 argument-hint: "[<feature dir> | <NNN>] [-auto] [-backlog]"
 model: opus
+effort: high
 ---
 
 Turn a feature designed with **GitHub Spec Kit** (`/speckit-specify` → `/speckit-clarify` → `/speckit-plan`) into GitHub issues that `/issue-flow:work-on-issue` drives to merge: **one epic issue for the feature, one sub-issue per User Story**. A story is the right unit because Spec Kit already requires each one to be independently testable and shippable, which is exactly what one issue and one PR need.

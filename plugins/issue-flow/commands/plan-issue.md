@@ -2,6 +2,7 @@
 description: Discussion → GitHub issue (English, by template, no duplicates). Default: product review (UX + plan/AC sign-off); -auto creates straight away.
 argument-hint: "[short task description] [-auto] [-backlog]"
 model: opus
+effort: high
 ---
 
 Turn the current discussion (or `$ARGUMENTS`) into a GitHub issue in the current repo. The issue is the single source of truth for the task; creating local plan files is **forbidden**.

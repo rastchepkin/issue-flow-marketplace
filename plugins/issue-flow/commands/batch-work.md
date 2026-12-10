@@ -2,6 +2,7 @@
 description: Batch-run /work-on-issue across multiple issues, isolating context per task via sub-agents
 argument-hint: "<N1,N2,N3,...> [-no-merge] [-bypass | -ask] [-chain | -independent] [-opus]"
 model: sonnet
+effort: medium
 ---
 
 Batch-execute `/issue-flow:work-on-issue` for the list of issue numbers in `$ARGUMENTS` (e.g., `12,15,18`). Each issue runs in an isolated sub-agent context so the main agent's window stays clean across the batch — the main agent only carries a one-line summary per finished task.
@@ -23,6 +24,8 @@ This command ships in the shared `issue-flow` plugin. Read **`.claude/flow.confi
 - `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `<FLOW_MODEL>`), `CI_CHANGES` (missing → `ask`) for the spec questions (Step A). Each task applies them itself (`/work-on-issue`, section "Decision judge").
 
 Sibling commands are namespaced — the per-task driver is `/issue-flow:work-on-issue`. If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
+
+**Effort.** The command's `effort:` covers this thread. Sub-agents get theirs from the spawn: the test foundation author and the UX drafter of the spec phase get `effort=high`, the merge driver and the deferred regression `effort=low` (they wait and read), and the preflight and the work drivers take the session default. Same rule as `/work-on-issue`: an Agent call that rejects `effort` is dispatched without it.
 
 **Absent key ≠ `none`.** The plugin brings the process; the stack is the project's, and this command uses only what the config names. `none` (or a blank value where a key's comment says blank disables) is the project's deliberate opt-out: skip that step quietly and report it as `skipped (none)`. An **absent** key means the capability is not configured: never guess a command or a tool from the repo's stack, and never substitute one the config does not name. Skip the step and say so where the user sees it — `⚠ <KEY> is not set in .claude/flow.config.md: <what did not run>. Set it, or set it to none to opt out.` A key documented with a default for when it is missing ("missing → …") uses that default instead. Resolve the keys this command needs once, before the first step, and print every ⚠ line together then. Check `/issue-flow:work-on-issue`'s required keys (`DEV_BRANCH`, `TEST_CMD`, `CI_CHECK_NAME`) here, before the first task: a batch must not start only to stop on every issue. The ⚠ lines go once at the top of the batch log, not once per task.
 
@@ -102,7 +105,7 @@ Repeat until no issue is `pending`, `running` or `landing`:
 2. **Collect.** If any issue is `running`, or any merge driver is out, wait for a result and handle it (Step C for a work sub-agent, "Merge driver" below for a driver). Then go back to 1.
 3. **Unblock.** Nothing is running and nothing is ready or stack-ready, yet issues are `held` or `pending`. If any issue is `held`, wait for the user's answer to the spec questions (Step A), then go back to 1. If a predecessor of the earliest pending issue is `landing`, its merge driver's result is what it waits for: go back to 2. Otherwise look at that issue's predecessors that are not `merged`: one is `failed`, `parked` or `skipped` → the pending issue cannot start. Mark it `skipped` with the log line `#M — пропущен: зависит от #P (<state of #P>)`, and go back to 1.
 
-**Merge driver** (one per landing PR `<P>` of issue `#P`, spawned by Step C the moment the work sub-agent returns `ci_pending` or `armed`). Waiting for CI takes no thinking, so it runs in a small sub-agent of its own (`subagent_type=general-purpose`, `model=sonnet`, in the main tree when `BATCH_PARALLEL` is 1 and nothing else runs there, otherwise with no worktree of its own: it reads GitHub and edits nothing) and does not take a parallel slot. Prompt:
+**Merge driver** (one per landing PR `<P>` of issue `#P`, spawned by Step C the moment the work sub-agent returns `ci_pending` or `armed`). Waiting for CI takes no thinking, so it runs in a small sub-agent of its own (`subagent_type=general-purpose`, `model=sonnet`, `effort=low`, in the main tree when `BATCH_PARALLEL` is 1 and nothing else runs there, otherwise with no worktree of its own: it reads GitHub and edits nothing) and does not take a parallel slot. Prompt:
 
 ```
 You drive PR <P> of issue #<N> in this repo to its merge, then publish the issue's report. You change no code: never commit, push, rebase or edit a file.
@@ -279,7 +282,7 @@ Then the issue goes back to `pending`. Log each question and its outcome in the 
 
 **1. Groups.** Split the eligible issues into groups: the connected parts of the dependence graph (two issues are in one group when a chain of `related` pairs joins them). A group of one skips the helpers pass.
 
-**2. Helpers pass, per group of two or more.** One isolated sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`), in the main tree when nothing else runs there, else in a free slot worktree. Its prompt:
+**2. Helpers pass, per group of two or more.** One isolated sub-agent (`subagent_type=general-purpose`, `model=<SPEC_AUTHOR_MODEL>`, `effort=high`), in the main tree when nothing else runs there, else in a free slot worktree. Its prompt:
 
 ```
 You are the TEST FOUNDATION AUTHOR for issues <#a, #b, …> of this repo, which will be built one after another tonight. Separate test authors will write each issue's spec tests on top of your work, and separate agents will implement the issues. You write no spec tests and no product code.
@@ -479,7 +482,7 @@ Skip this step outside deferred mode. Also skip it when no issue ended *Смер
 
 The areas to run are those in the area map that belong to at least one issue in *Смержено*. With `BDD_BATCH_SCOPE: batch`, the expression also gets `@spec-<N>-` for every issue in *Смержено*: their own scenarios have not run anywhere yet. A landing PR that is still in *Ждёт CI* or *Ждёт решения* is not on `DEV_BRANCH` yet. Its areas are run only if a merged issue shares them. For each such PR whose areas this run does not cover, add the line `BDD: области <a…> не прогонялись — /issue-flow:regress "@area-…" -ref origin/<DEV_BRANCH> после мержа` under its log entry. If the area map is empty for every merged issue (and, with `batch`, there is no merged issue either), skip the run and log under *Ждёт решения* → *BDD-регресс*: `области не определены — запусти /issue-flow:regress all -ref origin/<DEV_BRANCH>`.
 
-Spawn **one** sub-agent (`subagent_type=general-purpose`, `model=sonnet`) with this prompt:
+Spawn **one** sub-agent (`subagent_type=general-purpose`, `model=sonnet`, `effort=low`) with this prompt:
 
 ```
 You are running /issue-flow:regress for a finished batch in the current repo. Read-only: no commits, no issues, no PRs, no edits to .feature files, steps or app code.

@@ -284,6 +284,12 @@ forwards the flag to each task. The scheduling sub-agents (preflight, merge driv
 Without the flag, a `*_MODEL` key in `.claude/flow.config.md` is honored and a missing one means sonnet. Projects that
 copied the old example have `opus` in those keys: change them to `sonnet` (or delete them) to get the new default.
 
+**Effort.** Commands carry an `effort:` in the frontmatter: `high` for `plan-issue`, `spec-to-issues`, `ux-explore`; `medium` for
+`work-on-issue`, `batch-work`; `low` for `report`. It covers the command's own thread. Sub-agents get theirs from the spawn:
+`high` for the spec-test author, UX drafter and reviewer, code review and security review; `low` for the merge driver and the
+deferred regression; the rest take the session default (medium for Sonnet 5.5 and Opus 5.5 in Claude Code). Needs Claude Code
+2.1.292+ for the per-spawn parameter; `CLAUDE_CODE_EFFORT_LEVEL`, if set, overrides all of it.
+
 Sub-agents get their model from the spawn, not the command frontmatter, so those are set explicitly (the opus entries below are the `-opus` / config-override values; the default is sonnet):
 
 | Sub-agent | Spawned by | Model | Why |
