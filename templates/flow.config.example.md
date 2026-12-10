@@ -142,7 +142,7 @@
      diffs. A change the issue requires is auto-accepted and recorded with its trace; a change no
      requirement explains (e.g. a test edited in a module the issue does not reach) stops and asks. Set it to `off` to always require a human (equivalent to running with -ask). -->
 - TEST_JUDGE: on
-- TEST_JUDGE_MODEL: opus     <!-- the judge replaces a human gate — do not cheap out here -->
+- TEST_JUDGE_MODEL: sonnet   <!-- sonnet by default; `opus` for a stricter gate. `/work-on-issue -opus` overrides it for one run -->
 - TEST_PROTECTED_PATHS:      <!-- space-separated globs that ALWAYS escalate, judge or not, and that
                                   -bypass cannot relax. e.g. **/test_auth*.py **/test_permissions*.py
                                   **/test_billing*.py **/migrations/**. Blank = only the built-in
@@ -160,7 +160,7 @@
      Product questions still stop, and so do security findings, merge conflicts, red CI and the author gate.
      off (also when the key is missing) = every spec/AC question stops and asks, as before. -->
 - DECISION_JUDGE: on
-- DECISION_JUDGE_MODEL: opus  <!-- it replaces a human decision, like the test judge — do not cheap out -->
+- DECISION_JUDGE_MODEL: sonnet <!-- sonnet by default; `opus` for stricter calls. `-opus` overrides it for one run -->
 - CI_CHANGES: judge           <!-- ask | judge. A CI workflow / deploy-config edit an issue needs.
                                    ask (also when missing) = always stops and asks.
                                    judge = goes ahead only when the issue author passed ISSUE_AUTHOR_GATE as
@@ -185,7 +185,7 @@
         existing  only issues that already carry a spec get spec tests; the rest use plain TDD
         off       no spec tests anywhere; /plan-issue writes plain AC -->
 - SPEC_TESTS: on
-- SPEC_AUTHOR_MODEL: opus    <!-- the author defines "done"; same reasoning as the judge, so do not cheap out -->
+- SPEC_AUTHOR_MODEL: sonnet  <!-- the author defines "done"; set `opus` here to keep it strong. `-opus` overrides it for one run -->
 - SPEC_MUTATION: on          <!-- on | risk | off. step 3.8: mutation over changed lines, and the AUTHOR adds tests that kill
                                   survivors. Self-skips while the MUTATION_* tools below are `none`. Slow, never blocking.
                                   risk = only for issues whose spec has a RISK-n [high] item -->
@@ -206,7 +206,7 @@
                          /spec-to-issues drafts the feature's ux.md and puts it into the sign-off. off = no contract step -->
 - UX_REVIEW: on     <!-- on (also when missing) = /work-on-issue step 3.5c: an isolated reviewer checks this issue's BDD step
                          screenshots (static code review without them) against the contract; one round of fixes, never a stop -->
-- UX_MODEL: opus    <!-- the UX drafter and reviewer replace a designer's judgment; a weaker model reproduces the button pile -->
+- UX_MODEL: sonnet  <!-- the UX drafter and reviewer; set `opus` for better design calls. `-opus` overrides it for one run -->
 
 ## BDD regression (optional; playwright-bdd — /work-on-issue 3.0/3.5/3.9, /push-to-prod 3.5, /regress, /bdd-backfill)
 <!-- This capability is built on playwright-bdd (Node + Playwright, a web UI or HTTP API to drive), whatever the app's

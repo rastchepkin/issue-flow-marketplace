@@ -274,11 +274,17 @@ session model — the strong (expensive) model is reserved for the work that act
 
 | Model | Commands | Why |
 |---|---|---|
-| **opus** | `work-on-issue`, `bdd-backfill` | writes/debugs code, drives the TDD loop, makes design calls — quality here = fewer failed iterations |
-| **sonnet** | `plan-issue`, `spec-to-issues`, `regress`, `ux-explore`, `push-to-prod`, `report`, `mutation-test`, `batch-work` | structured writing, UX reasoning, procedural orchestration with guardrails; `batch-work` schedules issues around merges and parallel worktrees, too much state for haiku |
+| **opus** | `plan-issue`, `spec-to-issues`, `ux-explore`, `bdd-backfill` | planning: the issue, its acceptance criteria and the design decide everything downstream, so this is where the strong model pays off |
+| **sonnet** | `work-on-issue`, `batch-work`, `regress`, `push-to-prod`, `report`, `mutation-test` | implementation, procedural orchestration with guardrails; `batch-work` schedules issues around merges and parallel worktrees, too much state for haiku |
 | **haiku** | `verify-deploy` | mechanical poll-and-compare |
 
-Sub-agents get their model from the spawn, not the command frontmatter, so those are set explicitly:
+**Everything on opus for one run.** `/work-on-issue <N> -opus` and `/batch-work <list> -opus` run the whole flow on opus:
+the work driver and every sub-agent below (judges, authors, UX, reviews), whatever the `*_MODEL` keys say. `/batch-work`
+forwards the flag to each task. The scheduling sub-agents (preflight, merge driver, deferred regression) stay on sonnet.
+Without the flag, a `*_MODEL` key in `.claude/flow.config.md` is honored and a missing one means sonnet. Projects that
+copied the old example have `opus` in those keys: change them to `sonnet` (or delete them) to get the new default.
+
+Sub-agents get their model from the spawn, not the command frontmatter, so those are set explicitly (the opus entries below are the `-opus` / config-override values; the default is sonnet):
 
 | Sub-agent | Spawned by | Model | Why |
 |---|---|---|---|

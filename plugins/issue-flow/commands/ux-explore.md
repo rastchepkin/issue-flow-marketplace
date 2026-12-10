@@ -1,7 +1,7 @@
 ---
 description: UX exploration & wireframing partner — figure out HOW a feature should look and behave, then hand off to /plan-issue. Use whenever the user is deciding which UI element to use, where/when to show a control, how a flow should work, or what states to handle — even if they never say "design" or "UX". Triggers on "как это должно выглядеть", "какой элемент/компонент использовать", "где показывать кнопку", "как пользователь будет этим пользоваться", "продумать флоу/экран/UX".
 argument-hint: "[the UX problem or feature to explore] [-auto]"
-model: sonnet
+model: opus
 ---
 
 Help the user decide **how a feature should look and how people will use it** — which control, in which scenario, where it lives, what states it has. You are not here to invent a visual style: use the one this project already has (its UI library, theme and components, found in step 0). You are here to resolve the *UX* and *product* questions that come before code.

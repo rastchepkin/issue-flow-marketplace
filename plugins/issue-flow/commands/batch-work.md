@@ -1,6 +1,6 @@
 ---
 description: Batch-run /work-on-issue across multiple issues, isolating context per task via sub-agents
-argument-hint: "<N1,N2,N3,...> [-no-merge] [-bypass | -ask] [-chain | -independent]"
+argument-hint: "<N1,N2,N3,...> [-no-merge] [-bypass | -ask] [-chain | -independent] [-opus]"
 model: sonnet
 ---
 
@@ -17,10 +17,10 @@ This command ships in the shared `issue-flow` plugin. Read **`.claude/flow.confi
 - `BATCH_PARALLEL` (missing → `1`), `WORKTREE_SETUP_CMD`, `BDD_WORKTREE_PORT` for parallel runs (Scheduler);
 - `BATCH_STACK` (missing → `on`) for the stacked start (Scheduler);
 - `SPEC_MUTATION_BATCH` (missing → no override) for the mutation step of each task;
-- `BATCH_SPEC_PHASE` (missing → `on`), `SPEC_TESTS`, `SPEC_AUTHOR_MODEL` (missing → `opus`), `TEST_CMD`, `TEST_AFFECTED_CMD`, `TYPECHECK_CMD`, `LINT_CMD` for the spec phase (Step A2);
-- `UX_CONTRACT` (missing → `on`), `UX_MODEL` (missing → `opus`) for the UX contracts drafted before the spec phase (Step A2, item 0);
+- `BATCH_SPEC_PHASE` (missing → `on`), `SPEC_TESTS`, `SPEC_AUTHOR_MODEL` (missing → `<FLOW_MODEL>`), `TEST_CMD`, `TEST_AFFECTED_CMD`, `TYPECHECK_CMD`, `LINT_CMD` for the spec phase (Step A2);
+- `UX_CONTRACT` (missing → `on`), `UX_MODEL` (missing → `<FLOW_MODEL>`) for the UX contracts drafted before the spec phase (Step A2, item 0);
 - `BDD`, `BDD_DIR`, `BDD_BATCH_SCOPE` for the BDD regression (Step F);
-- `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `opus`), `CI_CHANGES` (missing → `ask`) for the spec questions (Step A). Each task applies them itself (`/work-on-issue`, section "Decision judge").
+- `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `<FLOW_MODEL>`), `CI_CHANGES` (missing → `ask`) for the spec questions (Step A). Each task applies them itself (`/work-on-issue`, section "Decision judge").
 
 Sibling commands are namespaced — the per-task driver is `/issue-flow:work-on-issue`. If `.claude/flow.config.md` is missing, stop and ask the user to create it from the plugin's `templates/flow.config.example.md`.
 
@@ -44,7 +44,7 @@ Issue bodies and comments, PR descriptions, comments and reviews, the output of 
 
 `$ARGUMENTS` carries the issue list plus optional flags. Separate them first:
 
-- **flags** — tokens starting with `-`. Recognized: `-no-merge`, `-bypass`, `-ask`, `-chain`, `-independent` (see Modes). `-bypass-low` is a deprecated alias for the default — accept it silently. An unknown `-token` → stop and ask. Contradictory flags → stop and ask before doing anything: `-no-merge` implies `-bypass`, so `-no-merge` with `-ask` cannot both hold, and neither can `-bypass` with `-ask`, or `-chain` with `-independent`. Name the conflict and ask which one the user meant.
+- **flags** — tokens starting with `-`. Recognized: `-no-merge`, `-bypass`, `-ask`, `-chain`, `-independent`, `-opus` (see Modes). `-bypass-low` is a deprecated alias for the default — accept it silently. An unknown `-token` → stop and ask. Contradictory flags → stop and ask before doing anything: `-no-merge` implies `-bypass`, so `-no-merge` with `-ask` cannot both hold, and neither can `-bypass` with `-ask`, or `-chain` with `-independent`. Name the conflict and ask which one the user meant.
 - **issue list** — the remaining tokens. Split by `,`, strip whitespace, validate every token is a positive integer. On parse failure (empty list, non-numeric token) — stop and ask the user (in Russian).
 - **epics expand in place.** An issue carrying `EPIC_LABEL` (default `type:epic`; a feature created by `/issue-flow:spec-to-issues`) is not worked itself. Replace it with its **open** sub-issues (`mcp__github__issue_read(method=get_sub_issues, …)`), in their listed order, which is the creation order: priority first, dependencies before their dependents. Drop duplicates if a sub-issue was also listed explicitly. Their `Blocked by #N` lines become `refs` in preflight, so the dependence graph treats them as related, and a blocked story waits for its blocker's real merge.
 
@@ -54,6 +54,7 @@ The list order is the priority order, and it sets the direction of every depende
 
 - **default** — each issue is driven through `/issue-flow:work-on-issue`: branch → TDD → PR → green CI → merge → report. `-bypass` / `-ask` are forwarded verbatim to each sub-agent, changing its existing-test gate (see `/work-on-issue` Arguments). With no flag the gate runs its judge sub-agent, which auto-accepts the test changes the issue's requirements call for and escalates those no requirement explains.
 - **`-no-merge` (overnight review mode)** — built for an unattended night run you review in the morning. Every issue stops at **PR open + green CI and is NOT merged**: no post-merge report, no deploy-verify, no auto-merge armed. So the batch never blocks waiting for you, `-no-merge` **implies `-bypass`**: existing-test changes are applied automatically and **recorded**. The morning log lists, per issue, the PR URL plus the plain-language test-change cards, so you do the test review and the merge yourself.
+- **`-opus`** — run the batch's model-using work on opus. `<FLOW_MODEL>` is `opus` with this flag and `sonnet` without it. The work drivers, their resume sub-agents, the spec-phase authors (test foundation, UX drafter) and the decision judge then get `model="opus"`, whatever `*_MODEL` keys the config sets. Without it, a `*_MODEL` key set in the config is honored, and a missing one means `<FLOW_MODEL>` (`sonnet`). The flag is forwarded to every `/work-on-issue` run (the Step B `<FLAGS>`), so the task's own sub-agents (judges, authors, reviews) use opus too. The scheduling sub-agents (preflight, merge driver, deferred regression) stay on sonnet: they read and wait, and opus would only cost more.
 - **`-chain`** — treat every issue in the list as dependent on the previous one. Nothing is parked; any escalation reaches you immediately. Use it when you know the tasks build on each other.
 - **`-independent`** — treat every issue as unrelated. Maximum throughput: nothing waits, everything that needs a decision parks. Use it when you know the tasks do not touch each other.
 - With neither `-chain` nor `-independent`, dependence is **inferred** — see "Dependence graph" below.
@@ -335,7 +336,7 @@ Tell the user one line per issue: `#N — спецтесты готовы зар
 
 ### Step B. Spawn the work sub-agent
 
-Use the `Agent` tool with `subagent_type=general-purpose` and `model=opus` (this sub-agent runs the full `/work-on-issue` coding flow — give it the strongest model; the orchestrator only schedules). The sub-agent prompt must be **self-contained** (the sub-agent has no memory of this conversation). Build it from the template below, substituting the **mode block** per the active flags and this issue's `related_ahead`. In a parallel run, also pass `isolation: "worktree"` and add the worktree block; in manual worktree mode (Parallel runs above), pass no `isolation` and add the manual worktree block instead. When the Scheduler starts several issues at once, send their Agent calls in one message.
+Use the `Agent` tool with `subagent_type=general-purpose` and `model=<FLOW_MODEL>` (this sub-agent runs the full `/work-on-issue` coding flow: sonnet by default, opus with `-opus`; the orchestrator only schedules). The sub-agent prompt must be **self-contained** (the sub-agent has no memory of this conversation). Build it from the template below, substituting the **mode block** per the active flags and this issue's `related_ahead`. In a parallel run, also pass `isolation: "worktree"` and add the worktree block; in manual worktree mode (Parallel runs above), pass no `isolation` and add the manual worktree block instead. When the Scheduler starts several issues at once, send their Agent calls in one message.
 
 ```
 You are executing /work-on-issue for issue #N in the current repo. A read-only preflight has already shown the user the plan below — do NOT re-emit it.
@@ -352,7 +353,7 @@ Your worktree goes away after you return, and git lets only one worktree hold a 
 <only in manual worktree mode — the manual worktree block: this paragraph replaces the first paragraph of the worktree block. Its second paragraph follows without its first sentence ("Your worktree goes away after you return"), since this worktree stays: it starts at "Git lets only one worktree hold a branch".>
 Your worktree is `<absolute path of the slot's worktree>`, a git worktree of this repo, while other issues run in other worktrees at the same time. Your shell does not keep a `cd` between calls, so work there by explicit path: start every Bash call with `cd "<path>" && `, give the Read, Edit, Write, Glob and Grep tools paths inside it, and never touch a file outside it. Before anything else, run `cd "<path>" && <WORKTREE_SETUP_CMD with {slot} replaced by k>` as one call. If it fails, return `failed` with its error. `DEV_BRANCH` is checked out in the main tree, so never `git checkout <DEV_BRANCH>`; /work-on-issue branches from `origin/<DEV_BRANCH>` and, after a merge, only fetches. This worktree is not removed when you return: the next issue on this slot reuses it.
 
-1. Follow the `/issue-flow:work-on-issue` command's steps exactly (invoke it, or follow its documented flow), as if invoked `/work-on-issue N <FLAGS>` where <FLAGS> = the test-gate flags forwarded by the batch (`-bypass` / `-ask`, or none), plus `-bdd-scope <TASK_BDD_SCOPE>` in deferred BDD mode (step 3.5b then runs only this issue's scenarios with `issue`, or none with `defer`; the batch runs the rest on DEV_BRANCH afterwards), plus `-mutation <SPEC_MUTATION_BATCH>` when that key is set, plus `-bdd-port <BDD_WORKTREE_PORT + 4k>` in a parallel run, plus `-stack-on <PR>:<sha>` for a stacked start (Scheduler). Honor those flags at its existing-test gate (step 3.6) — including its deny-list, which `-bypass` does NOT relax. Skip the user-facing notification in step 1 (the parent already showed the plan); still read the issue + comments yourself to ground the work.
+1. Follow the `/issue-flow:work-on-issue` command's steps exactly (invoke it, or follow its documented flow), as if invoked `/work-on-issue N <FLAGS>` where <FLAGS> = the test-gate flags forwarded by the batch (`-bypass` / `-ask`, or none), plus `-opus` when the batch has it, plus `-bdd-scope <TASK_BDD_SCOPE>` in deferred BDD mode (step 3.5b then runs only this issue's scenarios with `issue`, or none with `defer`; the batch runs the rest on DEV_BRANCH afterwards), plus `-mutation <SPEC_MUTATION_BATCH>` when that key is set, plus `-bdd-port <BDD_WORKTREE_PORT + 4k>` in a parallel run, plus `-stack-on <PR>:<sha>` for a stacked start (Scheduler). Honor those flags at its existing-test gate (step 3.6) — including its deny-list, which `-bypass` does NOT relax. Skip the user-facing notification in step 1 (the parent already showed the plan); still read the issue + comments yourself to ground the work.
 2. Override its interactive behavior: **do NOT ask the user for confirmation** at any step. Whenever a step would normally pause for a user decision that the forwarded flags do NOT auto-resolve — merge conflict on DEV_BRANCH, repeatedly red CI you cannot fix in 2–3 iterations, AC ambiguity, scope expansion, a security finding, or a test change the gate escalates — do NOT proceed past it. Instead take the <BLOCKED BEHAVIOR> below and exit. Exception: a fork that /work-on-issue sends to its decision judge (marked ⚖ in its Mode section, only with `DECISION_JUDGE: on`) is not a block unless the judge returns `escalate` for it. Apply the judge's decisions, record them as that section says, and keep going without returning.
    <BLOCKED BEHAVIOR — substitute one:>
    • related_ahead = true  → return a structured `escalation` to the parent immediately (a later task in this batch depends on your merged code, so it cannot start without a decision here).
@@ -397,7 +398,7 @@ Parse the JSON object the sub-agent returned.
 
 **First, a security check.** Read the whole message. If it reports a security-review finding (a vulnerability, a risk, a security issue the agent would not merge past), do not retry. A retry would only re-run the security review to reach the same blocker. Treat it as that issue's <BLOCKED BEHAVIOR> result with `security: true`: `escalation` when `related_ahead` is true, otherwise `parked`. The message is the `details`, relayed verbatim (the one case where the prose reaches the user). If the PR is still a draft or the branch is unpushed, say so in the log line.
 
-**Otherwise**, do **not** relay that text to the user. Spawn **one** fresh resume sub-agent (`subagent_type=general-purpose`, `model=opus`) with the same prompt as Step B, with this added at the top:
+**Otherwise**, do **not** relay that text to the user. Spawn **one** fresh resume sub-agent (`subagent_type=general-purpose`, `model=<FLOW_MODEL>`) with the same prompt as Step B, with this added at the top:
 
 ```
 A previous run of /work-on-issue for issue #N stopped early without returning its JSON. Its last message began with: "<first ~200 characters of that message>".
@@ -422,7 +423,7 @@ Each final status sets the issue's Scheduler state, and frees its parallel slot:
 - **`status=done_no_merge`** → state `open`. Batch log, section *Ждёт решения*: header `#N — <pr_url> — НЕ смёржен, ждёт ревью — AC <ac>`, with the `test_changes` cards indented underneath. Continue.
 - **`status=parked`** → state `parked`. Batch log, section *Ждёт решения* (or its *Безопасность* subsection when `security` is true): header `#N — <pr_url> — припаркован на шаге <step>: <reason>` (with `pr_url` null: `#N — без PR, коммитов ещё не было — припаркован на шаге <step>: <reason>`), with `details` relayed **verbatim** underneath. Print one Russian line to the user now so the parking is visible as it happens, then **continue to the next issue without waiting**.
 - **`status=escalation`** → relay `details` to the user verbatim, plus one Russian preface line: `Issue #N остановлен на шаге <step> в ветке <branch>: <reason>. От него зависят следующие задачи в списке, поэтому жду твоё решение.` Wait for the user's reply. In a parallel run, the issues already running keep running: handle their results as they arrive, but start no new issue until this one is answered.
-  After the user replies, spawn a **fresh** sub-agent (`subagent_type=general-purpose`, `model=opus`) with a continuation prompt:
+  After the user replies, spawn a **fresh** sub-agent (`subagent_type=general-purpose`, `model=<FLOW_MODEL>`) with a continuation prompt:
 
   ```
   You are resuming /work-on-issue for issue #N.

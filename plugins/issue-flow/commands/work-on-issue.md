@@ -1,7 +1,7 @@
 ---
 description: Autonomously drive an issue to merge into develop and publish a report — no per-step confirmations
-argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full|defer] [-mutation on|risk|off] [-bdd-port <port>] [-stack-on <PR>:<sha>]"
-model: opus
+argument-hint: "<issue-number> [-ask | -bypass] [-bdd-scope issue|affected|full|defer] [-mutation on|risk|off] [-bdd-port <port>] [-stack-on <PR>:<sha>] [-opus]"
+model: sonnet
 ---
 
 Take issue `#$ARGUMENTS` in the current repo and drive it to completion **autonomously**: branch → UX contract (UI issues) → spec tests (isolated author) → TDD → UX review → PR → green CI → merge to `develop` → automatic `/report`. The issue is the single source of truth.
@@ -17,6 +17,7 @@ Before any `mcp__github__*` call, resolve `<OWNER>` and `<REPO>` from `git remot
 - **`-mutation <on | risk | off>`** — overrides `SPEC_MUTATION` for this run (step 3.8). `risk` runs the mutation hardening only when the issue's spec has a `RISK-n [high]` item. `/batch-work` passes `SPEC_MUTATION_BATCH` here. Any other value → stop and ask.
 - **`-bdd-port <port>`** — the port this run's BDD app uses, for runs that share the machine with other runs (`/batch-work` with `BATCH_PARALLEL` above 1). Every BDD run of this flow then exports `BDD_FRESH_SERVER=1 BDD_PORT=<port>`, and the step-3.5b `DEV_BRANCH` check uses `<port>+2` instead of `BDD_WORKTREE_PORT`. The caller reserves `<port>` to `<port>+3` for this run: an app may take a second port next to its own (a separate API on `+1`), so the DEV_BRANCH check skips to `+2`. Without it, Playwright reuses whatever already listens on the default port, which may be another run's app on another branch.
 - **`-stack-on <PR>:<sha>`** — start this issue on top of a predecessor's PR that has not merged yet, so the work does not wait for that PR's CI. `/batch-work` passes it; `<PR>` is the predecessor's open PR (its CI running, its merge handed off), `<sha>` the commit of its head this run builds on, `<STACK_SHA>` below. The run branches from `<STACK_SHA>` (step 2), and until step 3.10 moves the branch onto `DEV_BRANCH`, every `origin/<DEV_BRANCH>` this command uses as the base of a range (`origin/<DEV_BRANCH>..HEAD`, `origin/<DEV_BRANCH>...HEAD`, the spec cherry-pick range, the step-3.6 test diff, the step-3.8 changed lines) means `<STACK_SHA>`: the predecessor's changes are not this issue's. Step 3.10 is mandatory before step 4: nothing is pushed while the branch still stands on the predecessor. A value that is not `<number>:<hex sha>` → stop and ask.
+- **`-opus`** — run the whole flow on opus instead of the default sonnet. `<FLOW_MODEL>` below is `opus` with this flag and `sonnet` without it. Every sub-agent this command dispatches (UX drafter and reviewer, spec-test author, test-change judge, decision judge, code and security review) then gets `model="opus"`, whatever `*_MODEL` keys `.claude/flow.config.md` sets. Without the flag, such a key set in the config is honored, and a missing key means `<FLOW_MODEL>` (`sonnet`). The command's own thread is pinned to sonnet by its frontmatter and a flag cannot change a running thread, so with `-opus`, when your own model is not opus: do not start the flow yourself. Spawn **one** sub-agent (`subagent_type=general-purpose`, `model=opus`) with the prompt `You are the opus driver. Follow /issue-flow:work-on-issue for: <the original $ARGUMENTS, -opus included>. Do not delegate to another driver. When the flow reaches a stop-and-ask fork, stop and return the question as your final message, with the branch and step.` Relay its final message to the user. After the user answers a fork, spawn a fresh opus driver with the same prompt plus the answer: step 2's resume detection picks the work up. Inside such a driver, or when `/batch-work` already runs this command in an opus sub-agent, run the flow directly. Under `/batch-work` the batch passes the flag only to say which model the sub-agents use: the work driver it spawned already has the model it chose.
 - **test-gate flags** — the other tokens starting with `-`. Only these are recognized; they change the **existing-test gate** (step 3.6) and nothing else:
   - **none (default)** — the gate runs the **test-change judge** (an isolated sub-agent). It traces each changed test to the issue's requirements. A change the issue requires is auto-accepted and recorded. A change no requirement calls for stops and asks.
   - **`-ask`** — skip the judge; **any** edit or deletion of an existing test stops and asks. The strict pre-judge behavior, for work on critical code.
@@ -35,10 +36,10 @@ This command ships in the shared `issue-flow` plugin, so its body is stack-agnos
 - e2e → `E2E_PATH` (where e2e tests live) and `E2E_CMD` (the command that runs only them); skip every e2e instruction if `E2E_PATH` is `none`
 - CI check to wait on → `CI_CHECK_NAME`
 - review steps → `CODE_REVIEW_SKILL` / `SECURITY_REVIEW` (skip a step whose value is `none`)
-- test-change judge → `TEST_JUDGE`, `TEST_JUDGE_MODEL`, `TEST_PROTECTED_PATHS` (step 3.6)
-- decision judge → `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `opus`), `CI_CHANGES` (missing → `ask`) (section "Decision judge")
-- spec-driven tests → `SPEC_TESTS` (`on` | `confirm` | `existing` | `off`), `SPEC_AUTHOR_MODEL` (steps 3.0, 3.9), `SPEC_MUTATION` (step 3.8, which also needs the `MUTATION_*` keys)
-- UX → `UX_CONTRACT` (step 2.5; missing → `on`), `UX_REVIEW` (step 3.5c; missing → `on`), `UX_MODEL` (missing → `opus`). Both steps apply only to a project with a frontend: its `FE_*` block is present and not `none`
+- test-change judge → `TEST_JUDGE`, `TEST_JUDGE_MODEL` (missing → `<FLOW_MODEL>`), `TEST_PROTECTED_PATHS` (step 3.6)
+- decision judge → `DECISION_JUDGE` (missing → `off`), `DECISION_JUDGE_MODEL` (missing → `<FLOW_MODEL>`), `CI_CHANGES` (missing → `ask`) (section "Decision judge")
+- spec-driven tests → `SPEC_TESTS` (`on` | `confirm` | `existing` | `off`), `SPEC_AUTHOR_MODEL` (missing → `<FLOW_MODEL>`; steps 3.0, 3.9), `SPEC_MUTATION` (step 3.8, which also needs the `MUTATION_*` keys)
+- UX → `UX_CONTRACT` (step 2.5; missing → `on`), `UX_REVIEW` (step 3.5c; missing → `on`), `UX_MODEL` (missing → `<FLOW_MODEL>`). Both steps apply only to a project with a frontend: its `FE_*` block is present and not `none`
 - backlog label → `BACKLOG_LABEL` (step 1.5)
 - issue-author gate → `ISSUE_AUTHOR_GATE` (step 1; `on` when the key is missing)
 - BDD regression → `BDD`, `BDD_DIR`, `BDD_GEN_CMD`, `BDD_TEST_CMD`, `BDD_REPORT_DIR`, `BDD_PR_SCOPE` (steps 3.0, 3.5, 3.6, 3.9). With `BDD: on`, read `<BDD_DIR>/features/CONVENTIONS.md` too: the spec-test author follows it
@@ -764,7 +765,7 @@ Neither one escalates on its own. A deleted file is right when a requirement rem
 
 #### 3.6b. The judge sub-agent
 
-For every remaining changed group, dispatch **one isolated sub-agent** (`subagent_type=general-purpose`, `model=<TEST_JUDGE_MODEL>`, default `opus`). If `TEST_JUDGE` is not `on`, skip the judge and treat the gate as `-ask`.
+For every remaining changed group, dispatch **one isolated sub-agent** (`subagent_type=general-purpose`, `model=<TEST_JUDGE_MODEL>`). If `TEST_JUDGE` is not `on`, skip the judge and treat the gate as `-ask`.
 
 The judge must be **blind to the implementer's reasoning**: pass it facts only. A judge told why the change is fine will agree, and the point of a separate agent is that it finds the requirement itself. Give it the issue, the test diff, the **source** diff and the signals. The source diff separates "the assertion follows the new behavior the AC ask for" from "the assertion got weaker so the build passes":
 
@@ -1129,9 +1130,9 @@ Then dispatch. Skip either sub-agent whose skill is `none` in `.claude/flow.conf
 The security review re-runs on resume, because a stale pass is not a pass. Skip it only when the PR has a `<!-- issue-flow:security-clean <sha> -->` comment, posted by the account this flow runs as, whose `<sha>` equals the PR's current head SHA exactly (`head.sha` from `pull_request_read(method=get)`): that pass reviewed this very code. Any other head, a newer push or a merge of `DEV_BRANCH` included, re-runs it.
 
 ```
-Agent(subagent_type="general-purpose", model="opus", description="Code review PR",
+Agent(subagent_type="general-purpose", model="<FLOW_MODEL>", description="Code review PR",
       prompt="<code-review prompt below>")
-Agent(subagent_type="general-purpose", model="opus", description="Security review branch",
+Agent(subagent_type="general-purpose", model="<FLOW_MODEL>", description="Security review branch",
       prompt="<security prompt below>")
 ```
 
